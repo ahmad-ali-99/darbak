@@ -3,7 +3,6 @@ name: maps
 on:
   workflow_dispatch:
   push: { branches: [main], paths: ['data/**', '.github/workflows/maps.yml'] }
-  schedule: [{ cron: '23 1 24 * *' }]
 permissions: { contents: write, actions: write }
 concurrency: maps
 jobs:

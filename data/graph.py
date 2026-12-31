@@ -50,6 +50,7 @@ for r,g in zip(rows,geoms):
     flags=(ONEWAY_F if fwd else 0)|(ONEWAY_B if back else 0)|(PRIVATE if priv else 0)
     if "is_link" in fs or r["subclass"]=="link": flags|=LINK
     if (xy[0]==xy[-1]).all() and fwd!=back and L<900: flags|=ROUND
+    if "is_roundabout" in fs and fwd!=back: flags|=ROUND
     sp=[(s["max_speed"]["value"]*(1.609 if s["max_speed"]["unit"]=="mph" else 1),s["between"]) for s in r["speed_limits"] or [] if s["max_speed"]]
     nm=name_of(r); rf=ref_of(r); key=nm+("\t"+rf if rf else ""); ni=names.setdefault(key,len(names))
     cs=sorted(r["connectors"],key=lambda c:c["at"]); prev=None; lst=[]

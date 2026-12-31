@@ -1,10 +1,10 @@
 # Everyday places from OpenStreetMap, kept beside the maps so one bad day of the source never empties the map.
 name: osm
 on:
+  schedule: [{ cron: '41 0 * * 5' }]
   workflow_dispatch:
-  schedule: [{ cron: '41 0 23 * *' }]
-  push: { branches: [main], paths: ['data/osm.py', '.github/workflows/osm.yml'] }
-permissions: { contents: write }
+  push: { branches: [main], paths: ['data/osm.py', 'data/roads.py', '.github/workflows/osm.yml'] }
+permissions: { contents: write, actions: write }
 concurrency: osm
 jobs:
   fetch:
@@ -19,5 +19,8 @@ jobs:
           pip -q install pyarrow shapely numpy osmium && mkdir -p /tmp/raw && cd data
           REL=$(curl -fsS 'https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&delimiter=/&prefix=release/' | grep -oE 'release/[0-9]{4}-[0-9-]+\.[0-9]+/' | sort | tail -1 | cut -d/ -f2)
           python fetch.py "$REL" divisions division_area /tmp/raw && python clip.py outline
-          curl -fsSL --retry 5 --retry-delay 20 -o /tmp/iraq.pbf https://download.geofabrik.de/asia/iraq-latest.osm.pbf && python osm.py /tmp/iraq.pbf
-          tar -C /tmp/raw -czf /tmp/osm.tgz osm_places.json osm_road.json && gh release upload maps /tmp/osm.tgz --clobber
+          curl -fsSL --retry 5 --retry-delay 20 -o /tmp/iraq.pbf https://download.geofabrik.de/asia/iraq-latest.osm.pbf && python osm.py /tmp/iraq.pbf && python roads.py /tmp/iraq.pbf
+          tar -C /tmp/raw -czf /tmp/osm.tgz osm_places.json osm_road.json iq_seg.parquet osm_date.txt && gh release upload maps /tmp/osm.tgz --clobber
+      - name: Rebuild the maps with it
+        if: github.event_name != 'push'
+        run: gh workflow run maps.yml
