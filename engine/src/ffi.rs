@@ -17,4 +17,6 @@ fn put(s: String) -> u32 { let mut o = OUT.lock().unwrap(); *o = s; o.len() as u
 #[no_mangle] pub extern "C" fn live(key: u32, kph: f32) { with(|e| if kph > 0.0 { e.live.insert(key, kph); } else { e.live.remove(&key); }) }
 #[no_mangle] pub extern "C" fn block(key: u32, on: u32) { with(|e| if on > 0 { e.blocked.insert(key); } else { e.blocked.remove(&key); }) }
 #[no_mangle] pub extern "C" fn delay(key: u32, secs: f32) { with(|e| if secs > 0.0 { e.delay.insert(key, secs); } else { e.delay.remove(&key); }) }
+/// bit 1: avoid motorways, bit 2: avoid narrow streets
+#[no_mangle] pub extern "C" fn avoid(bits: u32) { with(|e| e.avoid = bits) }
 #[no_mangle] pub extern "C" fn clear_live() { with(|e| { e.live.clear(); e.blocked.clear(); e.delay.clear(); }) }

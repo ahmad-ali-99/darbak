@@ -33,7 +33,60 @@ for r in rows:
     x,y=shapely.get_coordinates(shapely.from_wkb(r["geometry"]))[0]; k=(nm,round(x,3),round(y,3))
     if k in seen: continue
     seen.add(k); alt=cm.get("en") or (n["primary"] if n["primary"]!=nm else ""); ph=(r["phones"] or [""])[0]
-    P.append([nm,alt,c,x,y,conf,ph])
+    P.append([nm,alt,c,x,y,conf,ph,""])
+# ---- OpenStreetMap: mapped by people on the ground, so it wins over a page-derived pin nearby
+AM=dict(fuel="fuel",charging_station="fuel",car_wash="car",parking="parking",pharmacy="pharmacy",hospital="hospital",clinic="clinic",doctors="clinic",dentist="clinic",bank="bank",atm="bank",bureau_de_change="bank",police="police",fire_station="gov",post_office="gov",townhall="gov",courthouse="gov",restaurant="food",fast_food="food",cafe="cafe",ice_cream="bakery",marketplace="market",cinema="entertainment",theatre="entertainment",community_centre="gov",school="school",kindergarten="school",library="school",university="university",college="university",bus_station="transport")
+SH=dict(supermarket="market",convenience="market",greengrocer="market",butcher="market",bakery="bakery",pastry="bakery",confectionery="bakery",mall="mall",department_store="mall",car="car",car_repair="car",car_parts="car",tyres="car",hairdresser="beauty",beauty="beauty",cosmetics="beauty",travel_agency="tourism",chemist="pharmacy")
+TO=dict(hotel="hotel",motel="hotel",guest_house="hotel",museum="tourism",attraction="tourism",viewpoint="tourism",zoo="park")
+LE=dict(park="park",garden="park",stadium="sport",sports_centre="sport",water_park="entertainment")
+GENERIC=dict(fuel="محطة وقود",mosque="جامع",church="كنيسة",pharmacy="صيدلية",bank="مصرف",hospital="مستشفى",police="مركز شرطة",parking="موقف سيارات",school="مدرسة",market="أسواق",bakery="مخبز",clinic="عيادة",car="خدمات سيارات",transport="كراج نقل")
+def oname(t): return t.get("name:ar") or t.get("name") or t.get("official_name") or ""
+def ocat(t):
+    a=t.get("amenity")
+    if a=="place_of_worship": return {"muslim":"mosque","christian":"church"}.get(t.get("religion"),"mosque" if re.search(r"جامع|مسجد|حسيني",oname(t)) else "tourism")
+    return AM.get(a) or SH.get(t.get("shop")) or ("shop" if t.get("shop") else None) or TO.get(t.get("tourism")) or LE.get(t.get("leisure")) or ("airport" if t.get("aeroway") else None) or ("clinic" if t.get("healthcare") else None) or ("gov" if t.get("office") else None) or ("tourism" if t.get("historic") else None)
+O=[]
+def loadj(f): return json.load(open(f"{RAW}/{f}")) if os.path.exists(f"{RAW}/{f}") else []
+for x,y,t in loadj("osm_places.json"):
+    c=ocat(t); 
+    if not c or t.get("access") in("private","no") or any(k.startswith(("disused","abandoned")) for k in t): continue
+    nm=oname(t).strip()
+    if re.search(r"سيطر[ةه]|تفتيش|check ?point",nm,re.I): continue # security positions stay off the map
+    if t.get("amenity")=="atm": nm=("صراف آلي "+(nm or t.get("operator:ar") or t.get("operator") or "")).strip()
+    generic=not nm
+    if generic: 
+        if c not in GENERIC or c in("school","clinic"): continue
+        b=t.get("brand:ar") or t.get("brand") or t.get("operator:ar") or t.get("operator"); nm=GENERIC[c]+(" "+b if b else "")
+    O.append([nm[:90],t.get("name:en") or "",c,x,y,.6 if generic else .95,t.get("phone") or t.get("contact:phone") or "",(t.get("opening_hours") or "")[:60]])
+# Overture's own building / land-use / infrastructure outlines (also from OSM): covers us if the fetch above is missing
+shapely.prepare(IRAQ)
+def outlines(f,key,m,named=True):
+    if not os.path.exists(f"{RAW}/{f}.parquet"): return
+    t=pq.read_table(f"{RAW}/{f}.parquet",columns=["class","names","geometry"],filters=[("class","in",list(m))]); g=shapely.point_on_surface(shapely.make_valid(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False)))); ok=shapely.intersects(IRAQ,g); xy=shapely.get_coordinates(g)
+    for k,(c,n) in enumerate(zip(t["class"].to_pylist(),t["names"].to_pylist())):
+        if not ok[k]: continue
+        q=m[c]; nm=(dict(n["common"] or []).get("ar") or n["primary"]) if n else ""
+        if not nm and (q not in GENERIC or named and q not in("mosque","church","parking","hospital","fuel")): continue
+        O.append([(("صراف آلي "+nm).strip() if c=="atm" else nm or GENERIC[q])[:90],(dict(n["common"] or []).get("en") or "") if n else "",q,xy[k][0],xy[k][1],.9 if nm else .55,"",""])
+outlines("building","class",dict(mosque="mosque",hospital="hospital",school="school",university="university",church="church",hotel="hotel",supermarket="market"))
+outlines("land_use","class",dict(school="school",university="university",college="university",hospital="hospital",clinic="clinic",stadium="sport",park="park",cemetery="tourism",theme_park="entertainment"))
+outlines("infrastructure","class",dict(parking="parking",atm="bank",bus_station="transport",charging_station="fuel",international_airport="airport",regional_airport="airport",airport="airport"),named=False)
+norm=lambda s:re.sub(r"[^\w]+","",re.sub("[أإآ]","ا",s).replace("ة","ه").replace("ى","ي"))
+gen=set(GENERIC.values()); near=collections.defaultdict(list); allp=[]
+cosl=np.cos(np.radians(33.3))
+def dup(p,rad):
+    a,b=round(p[3]/.003),round(p[4]/.003); n=norm(p[0])
+    for i in(-1,0,1):
+        for j in(-1,0,1):
+            for q in near[a+i,b+j]:
+                d=np.hypot((q[3]-p[3])*cosl,q[4]-p[4])*111195
+                if q[2]==p[2] and (d<rad and (p[0] in gen or q[0] in gen) or d<250 and norm(q[0])==n or d<60 and (n in norm(q[0]) or norm(q[0]) in n) or p[2] in("fuel","mosque","airport") and d<80): return q
+before=collections.Counter(p[2] for p in P)
+for p in sorted(O,key=lambda p:-p[5]-(.02 if re.search("[؀-ۿ]",p[0]) else 0))+sorted(P,key=lambda p:-p[5]):
+    q=dup(p,120 if p[2] in("mosque","hospital","school") else 50)
+    if q: q[6]=q[6] or p[6]; q[7]=q[7] or p[7]; q[1]=q[1] or p[1]; continue
+    near[round(p[3]/.003),round(p[4]/.003)].append(p); allp.append(p)
+P=allp; after=collections.Counter(p[2] for p in P); print("sources: osm/outlines",len(O)); print("places by kind (before -> after):",{c:(before[c],after[c]) for c in ("fuel","mosque","pharmacy","hospital","bank","school","market","parking","food","police")})
 imp={"airport":5,"hospital":4,"mall":4,"university":4,"park":3,"tourism":3,"fuel":3,"mosque":3,"hotel":3,"police":3,"gov":2,"bank":2,"market":2,"food":2,"cafe":2,"school":2,"pharmacy":2,"sport":2,"church":3}
 px=np.array([p[3] for p in P]); py=np.array([p[4] for p in P]); preg=region_of(px,py)
 print("places kept",len(P),collections.Counter(p[2] for p in P).most_common())
@@ -63,15 +116,19 @@ tot=0
 for ri,rc in enumerate(REGIONS[1:],1):
     L=[]
     for k in np.flatnonzero(areg==ri):
-        a=A[k]; L.append((RANK[a[2]]+3,"area",a[0],a[1],a[3],a[4],""))
+        a=A[k]; L.append((RANK[a[2]]+3,"area",a[0],a[1],a[3],a[4],"",""))
     for k in np.flatnonzero(sreg==ri):
-        a=ST[k]; L.append((a[4],"street",a[0],a[1],a[2],a[3],""))
+        a=ST[k]; L.append((a[4],"street",a[0],a[1],a[2],a[3],"",""))
     for k in np.flatnonzero(preg==ri):
-        p=P[k]; L.append((imp.get(p[2],1)+(1 if p[5]>.8 else 0),p[2],p[0],p[1],p[3],p[4],p[6]))
+        p=P[k]; L.append((imp.get(p[2],1)+(1 if p[5]>.8 else 0),p[2],p[0],p[1],p[3],p[4],p[6],p[7]))
     L.sort(key=lambda r:(r[1],r[4],r[5])); 
-    out="\n".join("\t".join([str(CATS.index(r[1])),str(r[0]),str(round(r[4]*1e5)),str(round(r[5]*1e5)),cl(r[2]),cl(r[3]),cl(r[6])]) for r in L)
+    out="\n".join("\t".join([str(CATS.index(r[1])),str(r[0]),str(round(r[4]*1e5)),str(round(r[5]*1e5)),cl(r[2]),cl(r[3]),cl(r[6]),cl(r[7])]).rstrip("\t") for r in L)
     z=gzip.compress(out.encode(),9); open(f"{OUT}/search/{rc}.tsv","wb").write(z); tot+=len(z)
 print("search MB",tot/1e6)
+# cameras and speed bumps
+os.makedirs(OUT+"/hazard",exist_ok=True); H=[(0 if t.get("highway")=="speed_camera" else 1,x,y) for x,y,t in loadj("osm_road.json") if t.get("traffic_calming") not in("no","island","choker","chicane","painted_island")]
+hr=region_of(np.array([h[1] for h in H]),np.array([h[2] for h in H])) if H else np.zeros(0); print("hazards",dict(collections.Counter(HAZARDS[h[0]] for h in H)))
+for ri,rc in enumerate(REGIONS[1:],1): open(f"{OUT}/hazard/{rc}.bin","wb").write(gzip.compress(json.dumps([[H[k][0],round(H[k][1]*1e5),round(H[k][2]*1e5)] for k in np.flatnonzero(hr==ri)],separators=(",",":")).encode(),9))
 json.dump(CATS,open(OUT+"/search/cats.json","w"))
 def feat(x,y,p,mz): return json.dumps({"type":"Feature","tippecanoe":{"minzoom":mz},"properties":p,"geometry":{"type":"Point","coordinates":[round(x,6),round(y,6)]}},ensure_ascii=False)
 with open(OUT+"/gj/poi.json","w") as f:

@@ -14,9 +14,12 @@ export function step(s: Step): string {
     case 'sharp-right': return `انعطف يمينًا بشدة${to}`; case 'sharp-left': return `انعطف يسارًا بشدة${to}`; case 'keep-right': return `التزم اليمين${via}`; case 'keep-left': return `التزم اليسار${via}`;
     case 'exit-right': return `اسلك المخرج الأيمن${via}`; case 'exit-left': return `اسلك المخرج الأيسر${via}`; case 'uturn': return `استدر للخلف${via}`;
     case 'roundabout': return /^(ساحة|تقاطع|فلكة|دوار)/.test(n) ? `عند ${n}، ${ex}` : `عند الدوار، ${ex}${via}`;
-    case 'arrive': return 'وصلت إلى وجهتك'; default: return n;
+    case 'stop': return `توقّف عند ${s.n}`; case 'arrive': return 'وصلت إلى وجهتك'; default: return n;
   }
 }
+const DAY: Record<string, string> = { Mo: 'الاثنين', Tu: 'الثلاثاء', We: 'الأربعاء', Th: 'الخميس', Fr: 'الجمعة', Sa: 'السبت', Su: 'الأحد' };
+/** only the common shapes of opening_hours; anything unusual is left out rather than shown wrong */
+export function hours(s: string): string { if (/^24\/7$/.test(s.trim())) return 'مفتوح على مدار الساعة'; const m = /^(?:(Mo|Tu|We|Th|Fr|Sa|Su)-(Mo|Tu|We|Th|Fr|Sa|Su) )?(\d\d:\d\d)-(\d\d:\d\d)$/.exec(s.trim()); return m ? `${m[1] && m[1] + m[2] !== 'MoSu' ? `${DAY[m[1]]} إلى ${DAY[m[2]]} ` : 'يوميًا '}من ${m[3]} إلى ${m[4]}` : ''; }
 export const KIND: Record<string, string> = { accident: 'حادث', closed: 'طريق مغلق', jam: 'ازدحام', checkpoint: 'تأخير عند سيطرة', hole: 'حفرة أو مطب', water: 'مياه في الشارع' };
 export const CAT: Record<string, string> = { food: 'مطعم', cafe: 'مقهى', shop: 'متجر', mall: 'مركز تجاري', market: 'سوق', pharmacy: 'صيدلية', hospital: 'مستشفى', clinic: 'عيادة', mosque: 'جامع', church: 'كنيسة', school: 'مدرسة', university: 'جامعة', hotel: 'فندق', fuel: 'محطة وقود', bank: 'مصرف', gov: 'دائرة حكومية', police: 'شرطة', park: 'متنزه', sport: 'رياضة', car: 'خدمات سيارات', office: 'شركة', beauty: 'تجميل', tourism: 'معلم', airport: 'مطار', transport: 'نقل', parking: 'موقف سيارات', nature: 'طبيعة', entertainment: 'ترفيه', bakery: 'مخبز وحلويات', area: 'منطقة', street: 'شارع', other: 'مكان' };
 let voice: SpeechSynthesisVoice | undefined; const pick = () => { voice = speechSynthesis.getVoices().filter(v => v.lang.startsWith('ar')).sort((a, b) => +b.lang.includes('IQ') - +a.lang.includes('IQ'))[0]; };

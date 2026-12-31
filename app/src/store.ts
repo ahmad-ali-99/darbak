@@ -1,7 +1,7 @@
 import type { Mode } from './sun';
-export interface Spot { n: string; x: number; y: number; c?: string; sub?: string; ph?: string }
-interface S { home?: Spot; work?: Spot; saved: Spot[]; recent: Spot[]; mode: Mode; three: boolean; lite: boolean | null; voice: boolean; share: boolean | null; traffic: boolean; view?: [number, number, number]; edits: any[] }
-const D: S = { saved: [], recent: [], mode: 'auto', three: true, lite: null, voice: true, share: null, traffic: true, edits: [] };
+export interface Spot { n: string; x: number; y: number; c?: string; sub?: string; ph?: string; hrs?: string }
+interface S { home?: Spot; work?: Spot; saved: Spot[]; recent: Spot[]; mode: Mode; three: boolean; lite: boolean | null; voice: boolean; share: boolean | null; traffic: boolean; view?: [number, number, number]; edits: any[]; avoid: number; alerts: boolean; parked?: Spot & { at: number }; trips: { n: number; m: number; s: number } }
+const D: S = { saved: [], recent: [], mode: 'auto', three: true, lite: null, voice: true, share: null, traffic: true, edits: [], avoid: 0, alerts: true, trips: { n: 0, m: 0, s: 0 } };
 export const S: S = { ...D, ...JSON.parse(localStorage.getItem('darbak') ?? '{}') };
 export const save = () => { try { localStorage.setItem('darbak', JSON.stringify(S)); } catch { /* private mode */ } };
 export const same = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;

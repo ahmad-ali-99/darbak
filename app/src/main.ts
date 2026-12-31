@@ -11,8 +11,8 @@ import * as geo from './geo';
 import * as live from './live';
 import { S, lite, same, save, visited, type Spot } from './store';
 import { Track, cues, level } from './nav';
-import { initNative } from './native';
-import { CAT, KIND, count, people, km, kmt, mins, speak, step } from './say';
+import { initNative, native } from './native';
+import { CAT, KIND, count, hours, people, km, kmt, mins, speak, step } from './say';
 
 const $ = (q: string, r: ParentNode = document) => r.querySelector(q) as HTMLElement;
 const ui = $('#ui'), h = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -49,15 +49,15 @@ function paint(force = false) {
   const st = makeStyle(t.p, t.sun, { three: S.three && !lite(), lite: lite(), dark: t.dark });
   if (!map) return st; if (flip) for (const i of map.listImages()) map.removeImage(i); map.setStyle(st, { diff: true }); map.once('idle', redraw); return st;
 }
-function redraw() { drawRoutes(); drawTraffic(); drawAcc(); if (S.three && !lite()) map.setTerrain({ source: 'dem3', exaggeration: 1.15 }); else map.setTerrain(null); }
+function redraw() { drawHaz(); drawRoutes(); drawTraffic(); drawAcc(); if (S.three && !lite()) map.setTerrain({ source: 'dem3', exaggeration: 1.15 }); else map.setTerrain(null); }
 
 // ---------- home ----------
-const QUICK = ['fuel', 'food', 'pharmacy', 'hospital', 'cafe', 'market', 'mosque', 'bank', 'car'];
+const QUICK = ['fuel', 'food', 'pharmacy', 'hospital', 'cafe', 'market', 'mosque', 'bank', 'parking', 'car'], ONWAY = ['fuel', 'food', 'cafe', 'pharmacy', 'mosque', 'market', 'car', 'bank'];
 function home() {
-  sel = null; selMark?.remove(); routes = []; drawRoutes(); const s = [S.home && ['home', 'المنزل'], S.work && ['work', 'العمل']].filter(Boolean) as string[][];
+  sel = null; stops = []; stopMarks(); selMark?.remove(); routes = []; drawRoutes(); const s = [S.home && ['home', 'المنزل'], S.work && ['work', 'العمل'], S.parked && ['parked', 'سيارتي']].filter(Boolean) as string[][];
   panel(`<div class="top"><div class="live"></div></div><div class="dock"><div class="fabs">${fab('layers', 'layers', 'إعدادات الخريطة')}${fab('locate', follow ? 'follow' : 'locate', 'موقعي', follow)}</div><button class="rep" data-a="rep">${icon('report')}إبلاغ</button>
   <div class="sheet home"><button class="bar" data-a="find">${icon('search')}<span>إلى أين؟</span></button>
-  <div class="chips">${s.map(([k, n]) => `<button class="chip" data-a="spot" data-k="${k}">${icon(k)}${n}</button>`).join('')}${QUICK.map(c => `<button class="chip" style="--c:${CATC[c] ?? ''}" data-a="cat" data-k="${c}">${icon(c)}${CAT[c]}</button>`).join('')}</div></div></div>`,
+  <div class="chips">${s.map(([k, n]) => `<button class="chip" data-a="spot" data-k="${k}">${icon(k === 'parked' ? 'car' : k)}${n}</button>`).join('')}${QUICK.map(c => `<button class="chip" style="--c:${CATC[c] ?? ''}" data-a="cat" data-k="${c}">${icon(c)}${CAT[c]}</button>`).join('')}</div></div></div>`,
   { find: () => find(''), cat: b => find('أقرب ' + CAT[b.dataset.k!]), spot: b => pick((S as any)[b.dataset.k!]), locate, rep: reportSheet, layers: settings }, 'home');
 }
 function liveTag() {
@@ -71,10 +71,12 @@ function locate() {
 
 // ---------- search ----------
 let hits: Hit[] = [], ask = 0;
+const Rec = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition, mic = !!Rec && !native;
+function listen(done: (t: string) => void) { const q = new Rec(); q.lang = 'ar-IQ'; q.onresult = (e: any) => done(e.results[0][0].transcript); q.onerror = (e: any) => toast(e.error === 'not-allowed' ? 'إذن الميكروفون غير مفعّل' : 'لم نسمعك جيدًا، حاول مجددًا'); q.start(); toast('تحدّث الآن'); }
 function find(q: string, then: (s: Spot) => void = pick, hint = 'مكان، شارع، أو «صيدلية قرب جامع»') {
-  const back = () => then === pick ? home() : settings();
-  panel(`<div class="sheet full"><label class="bar">${icon('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="بحث" placeholder="${hint}"><button data-a="back" aria-label="رجوع">${icon('x')}</button></label><div class="list" aria-live="polite"></div></div>`,
-    { back, hit: b => { const r = hits[+b.dataset.i!]; then({ n: r.n, x: r.x, y: r.y, c: cats[r.c], ph: r.ph }); }, old: b => then([...S.saved, ...S.recent][+b.dataset.i!]) }, 'over');
+  const back = () => then === pick ? home() : showRoutes(false);
+  panel(`<div class="sheet full"><label class="bar">${icon('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="بحث" placeholder="${hint}">${mic ? `<button data-a="mic" aria-label="بحث بالصوت">${icon('mic')}</button>` : ''}<button data-a="back" aria-label="رجوع">${icon('x')}</button></label><div class="list" aria-live="polite"></div></div>`,
+    { back, mic: () => listen(t => { i.value = t; run(); }), hit: b => { const r = hits[+b.dataset.i!]; then({ n: r.n, x: r.x, y: r.y, c: cats[r.c], ph: r.ph, hrs: r.hrs }); }, old: b => then([...S.saved, ...S.recent][+b.dataset.i!]) }, 'over');
   const i = $('#q') as HTMLInputElement, l = $('.list', ui); i.value = q; i.focus();
   const run = async () => {
     const n = ++ask, v = i.value.trim(), at = me ?? { x: map.getCenter().lng, y: map.getCenter().lat };
@@ -91,7 +93,7 @@ let sel: Spot | null = null, selMark: Marker | null = null;
 function flag(s: Spot) { selMark?.remove(); const e = document.createElement('div'); e.className = 'dest'; e.innerHTML = icon('pin'); selMark = new Marker({ element: e, anchor: 'bottom' }).setLngLat([s.x, s.y]).addTo(map); }
 async function pick(s: Spot) {
   sel = s; follow = false; flag(s); fly({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.5), pitch: S.three ? 45 : 0, duration: 900 });
-  const draw = () => { const k = S.saved.some(q => same(q, s)); panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>${h(s.n)}</h2><p>${h([s.c && CAT[s.c], s.sub, me && kmt(Math.hypot((s.x - me.x) * .84, s.y - me.y) * 111195) + ' منك'].filter(Boolean).join(' · '))}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
+  const draw = () => { const k = S.saved.some(q => same(q, s)); panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>${h(s.n)}</h2><p>${h([s.c && CAT[s.c], s.sub, s.hrs && hours(s.hrs), me && kmt(Math.hypot((s.x - me.x) * .84, s.y - me.y) * 111195) + ' منك'].filter(Boolean).join(' · '))}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
     <div class="acts"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button><button class="btn" data-a="save" aria-pressed="${k}">${icon('star')}${k ? 'محفوظ' : 'حفظ'}</button></div>
     <div class="chips">${s.ph ? `<a class="chip" style="color:inherit;text-decoration:none" href="tel:${h(s.ph.replace(/[^+\d]/g, ''))}">${icon('phone')}اتصال</a>` : ''}<button class="chip" data-a="share">${icon('share')}مشاركة</button><button class="chip" data-a="home">${icon('home')}تعيين كمنزل</button><button class="chip" data-a="work">${icon('work')}تعيين كعمل</button><button class="chip" data-a="fix">${icon('edit')}تصحيح أو إضافة</button></div></div></div>`,
     { x: home, go: plan, save: () => { S.saved = k ? S.saved.filter(q => !same(q, s)) : [s, ...S.saved]; save(); draw(); }, home: () => { S.home = s; save(); toast('تم حفظ المنزل'); }, work: () => { S.work = s; save(); toast('تم حفظ مكان العمل'); }, share: () => share(s), fix: () => correct(s) }, 'place'); };
@@ -104,7 +106,19 @@ function correct(s: Spot) {
 }
 
 // ---------- routes ----------
-let routes: Route[] = [], chosen = 0;
+let routes: Route[] = [], chosen = 0, stops: Spot[] = [], stopM: Marker[] = [];
+function stopMarks() { stopM.forEach(m => m.remove()); stopM = stops.map((s, i) => { const e = document.createElement('div'); e.className = 'stopm'; e.textContent = String(i + 1); return new Marker({ element: e }).setLngLat([s.x, s.y]).addTo(map); }); }
+async function addStop(s: Spot) { stops.push(s); stopMarks(); if (track) { await reroute('off'); navUI(); toast(`أضيف توقف: ${s.n}`); } else await plan(); }
+/** places of one kind along the way, nearest to the road first */
+async function onWay(c = 'fuel') {
+  const nav = !!track, line = track ? track.slice(track.s, track.len) : new Track(routes[chosen]).pts, back = () => nav ? navUI() : showRoutes(false); let l: Hit[] = [];
+  const draw = () => panel(`<div class="${nav ? 'dock"><div class="sheet' : 'sheet full'}"><div class="hd"><div><h2>على الطريق</h2></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="chips">${ONWAY.map(k => `<button class="chip" style="--c:${CATC[k] ?? ''}" aria-pressed="${k === c}" data-a="c" data-k="${k}">${icon(k)}${CAT[k]}</button>`).join('')}</div><div class="list">${l.slice(0, nav ? 4 : 25).map((h, i) => row({ ic: c, c: CATC[c], t: h.n, s: `بعد ${kmt(h.d!)} · يبعد ${kmt(Math.max(30, h.off!))} عن الطريق`, a: 'add', i })).join('') || `<p style="padding:16px 6px">لا يوجد «${CAT[c]}» قريب من هذا الطريق في البيانات.</p>`}</div></div>${nav ? '</div>' : ''}`, { x: back, c: b => onWay(b.dataset.k!), add: b => { const h = l[+b.dataset.i!]; addStop({ n: h.n, x: h.x, y: h.y, c }); } }, 'over');
+  l = await call('along', line, c); draw();
+}
+function options() {
+  const sw = (b: number, t: string, s: string) => `<div class="set"><div class="m">${t}<small>${s}</small></div><button class="sw" role="switch" aria-checked="${!!(S.avoid & b)}" aria-label="${t}" data-a="t" data-b="${b}"></button></div>`;
+  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>خيارات الطريق</h2></div></div>${sw(1, 'تجنّب الطرق السريعة', 'يفضّل الشوارع داخل المدينة')}${sw(2, 'تجنّب الأزقة الضيقة', 'يفضّل الشوارع الواسعة')}<div class="acts"><button class="btn go" data-a="ok">تم</button></div></div></div>`, { t: b => { S.avoid ^= +b.dataset.b!; save(); call('avoid', S.avoid); options(); }, ok: () => plan() }, 'over');
+}
 const speedOf = new Map<number, [number, number]>(); // live road speeds: key -> [kph, cars]
 function segs(r: Route, t = new Track(r), from = 0) { // colour stretches with live slowdowns
   const o: any[] = []; r.e.forEach((e, i) => { const v = speedOf.get(e[0]); if (!v || !r.free) return; const len = (t.edgeAt[i + 1] ?? t.len) - t.edgeAt[i], l = level(v[0], (freeOf.get(e[0]) ?? e[3])); if (l && len > 1 && t.edgeAt[i + 1] > from) o.push(LINE(t.slice(Math.max(from, t.edgeAt[i]), t.edgeAt[i] + len), { k: 'seg', l })); }); return o;
@@ -115,25 +129,26 @@ function drawRoutes() {
 async function plan() {
   if (!sel) return; const s = sel; if (!me) { toast('يلزم تحديد موقعك لحساب الطريق'); locate(); const t0 = Date.now(); while (!me && Date.now() - t0 < 15000 && wantLocate) await new Promise(r => setTimeout(r, 200)); if (!me) return toast('تعذّر تحديد موقعك. تأكد من تفعيل GPS وحاول مجددًا'); }
   follow = false; panel(`<div class="dock"><div class="sheet"><h2>جارٍ حساب أفضل طريق إلى ${h(s.n)}</h2></div></div>`, {}, 'over');
-  try { routes = await route([me.x, me.y], [s.x, s.y], me.v > 3 ? me.h : -1); } catch (e: any) {
+  try { routes = await route([me.x, me.y], [s.x, s.y], me.v > 3 ? me.h : -1, 2, stops); } catch (e: any) {
     const m: Record<string, string> = { outside: 'الموقع خارج العراق، والملاحة تغطي العراق فقط', noroute: 'لا يوجد طريق سيارات يصل إلى هذا المكان في البيانات الحالية', origin: 'أنت بعيد عن أقرب شارع معروف', destination: 'المكان بعيد عن أقرب شارع معروف' };
     toast(m[e.message] ?? (navigator.onLine ? 'حدث خطأ أثناء حساب الطريق. حاول مجددًا' : 'طرق هذه المحافظة غير محفوظة على هاتفك. اتصل بالإنترنت مرة واحدة لتنزيلها')); return pick(s); }
-  if (sel !== s) return; chosen = 0; visited(s); showRoutes(true);
+  if (sel !== s) return; $('.toast')?.remove(); chosen = 0; visited(s); showRoutes(true);
 }
 function bar(r: Route) { const t = new Track(r); let k = 0; const o = r.e.map((e, i) => { const v = speedOf.get(e[0]), len = (t.edgeAt[i + 1] ?? t.len) - t.edgeAt[i]; if (v) k += len; return [len, v ? level(v[0], freeOf.get(e[0]) ?? e[3]) : -1]; }); const C = ['#1fb56f', '#ffb020', '#f2503b', '#8f1230'], m: number[][] = []; for (const q of o) { const l = m[m.length - 1]; if (l && l[1] === q[1]) l[0] += q[0]; else m.push([...q]); } return { html: `<span class="tl">${m.map(q => `<i style="flex:${Math.max(1, q[0])};background:${C[q[1]] ?? 'var(--line)'}"></i>`).join('')}</span>`, known: t.len ? k / t.len : 0 }; }
 function showRoutes(fit: boolean) {
   const s = sel!; if (!routes.length) return;
-  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>إلى ${h(s.n)}</h2></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div role="radiogroup" aria-label="الطرق">${routes.map((r, i) => { const via = [...r.s].filter(q => q.n).sort((a, b) => b.d - a.d)[0], b = bar(r); return `<button class="opt" role="radio" aria-checked="${i === chosen}" data-a="opt" data-i="${i}"><span class="h"><b>${mins(r.t)}</b><span>${kmt(r.d)}</span></span>${b.html}<em>${h([via && `عبر ${via.n.split('\t').filter(Boolean)[0]}`, b.known > .05 ? `بيانات مرور مباشرة على ${Math.round(b.known * 100)}% من الطريق` : 'لا تتوفر بيانات مرور لهذا الطريق حاليًا', reportsOn(r) ? `${count(reportsOn(r))} على الطريق` : ''].filter(Boolean).join(' · '))}</em></button>`; }).join('')}</div><div class="acts"><button class="btn go" data-a="go">${icon('follow')}ابدأ الملاحة</button><button class="btn" data-a="steps">الخطوات</button></div></div></div>`,
-    { x: () => pick(s), opt: b => { chosen = +b.dataset.i!; showRoutes(false); }, go: begin, steps: () => steps(routes[chosen]) }, 'routes');
+  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>إلى ${h(s.n)}</h2>${stops.length ? `<p>مرورًا بـ ${stops.map(q => h(q.n)).join('، ')}</p>` : ''}</div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div role="radiogroup" aria-label="الطرق">${routes.map((r, i) => { const via = [...r.s].filter(q => q.n).sort((a, b) => b.d - a.d)[0], b = bar(r); return `<button class="opt" role="radio" aria-checked="${i === chosen}" data-a="opt" data-i="${i}"><span class="h"><b>${mins(r.t)}</b><span>${kmt(r.d)}</span></span>${b.html}<em>${h([via && `عبر ${via.n.split('\t').filter(Boolean)[0]}`, b.known > .05 ? `بيانات مرور مباشرة على ${Math.round(b.known * 100)}% من الطريق` : 'لا تتوفر بيانات مرور لهذا الطريق حاليًا', reportsOn(r) ? `${count(reportsOn(r))} على الطريق` : ''].filter(Boolean).join(' · '))}</em></button>`; }).join('')}</div><div class="acts"><button class="btn go" data-a="go">${icon('follow')}ابدأ الملاحة</button><button class="btn" data-a="steps">الخطوات</button></div><div class="chips"><button class="chip" data-a="stop">${icon('plus')}إضافة توقف</button><button class="chip" data-a="way">${icon('fuel')}على الطريق</button><button class="chip" data-a="opt2" aria-pressed="${!!S.avoid}">${icon('layers')}خيارات</button>${stops.length ? `<button class="chip" data-a="clr">${icon('x')}إلغاء التوقفات</button>` : ''}</div></div></div>`,
+    { x: () => pick(s), opt: b => { chosen = +b.dataset.i!; showRoutes(false); }, go: begin, stop: () => find('', addStop, 'ابحث عن مكان التوقف'), way: () => onWay(), opt2: options, clr: () => { stops = []; stopMarks(); plan(); }, steps: () => steps(routes[chosen]) }, 'routes');
   drawRoutes(); if (fit) requestAnimationFrame(() => { const a = routes.flatMap(r => new Track(r).pts), X = a.map(p => p[0]), Y = a.map(p => p[1]); map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: { top: 70, left: 40, right: 40, bottom: 40 }, pitch: 0, bearing: 0, duration: 900, maxZoom: 16 }); });
 }
 const MI = (k: string) => 'm-' + k;
 function steps(r: Route) { panel(`<div class="sheet full"><div class="hd"><div><h2>خطوات الطريق</h2></div><button class="cl" data-a="x" aria-label="رجوع">${icon('x')}</button></div><div class="list">${r.s.map(s => `<div class="row"><span class="b">${icon(MI(s.k))}</span><span class="m"><b style="white-space:normal">${h(step(s))}</b></span><span class="d">${s.d ? kmt(s.d) : ''}</span></div>`).join('')}</div></div>`, { x: () => showRoutes(false) }, 'over'); }
 
 // ---------- navigation ----------
-let track: Track | null = null, off = 0, said = new Set<string>(), shown = 0, raf = 0, lastFrame = 0, bear = 0, busy = false, lock: any = null, limit = 0, asked = 0;
+let track: Track | null = null, off = 0, said = new Set<string>(), shown = 0, raf = 0, lastFrame = 0, bear = 0, busy = false, lock: any = null, limit = 0, asked = 0, haz: { k: string; s: number }[] = [], warned = new Set<string>(), over = 0, trip = { t0: 0, m: 0, max: 0, last: null as geo.Fix | null };
+const lookAhead = async () => { const t = track; if (!t) return; warned.clear(); haz = await call('hazardsOn', t.pts).catch(() => []); };
 async function begin() {
-  const r = routes[chosen]; if (!r || !me) return; track = new Track(r); routes = []; follow = true; off = 0; said.clear(); shown = 0; bear = track.at(5).b; geo.navigating(true);
+  const r = routes[chosen]; if (!r || !me) return; track = new Track(r); routes = []; follow = true; off = 0; said.clear(); shown = 0; bear = track.at(5).b; trip = { t0: Date.now(), m: 0, max: 0, last: null }; over = 0; lookAhead(); geo.navigating(true);
   if (S.share === null && live.enabled && !CAR) consent(); else navUI(); if (S.voice) speak(step(r.s[0])); keepAwake(); drawNav(); cancelAnimationFrame(raf); lastFrame = 0; raf = requestAnimationFrame(frame); onFix(me);
 }
 function consent() {
@@ -141,10 +156,16 @@ function consent() {
 }
 async function keepAwake() { try { lock = await (navigator as any).wakeLock?.request('screen'); } catch { /* unsupported or battery saver */ } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && track) keepAwake(); });
-function stopNav(done = false) { track = null; host({ t: 'end' }); cancelAnimationFrame(raf); lock?.release?.(); lock = null; geo.navigating(false); follow = false; meMark?.getElement().classList.remove('nav'); map.easeTo({ pitch: S.three ? 40 : 0, bearing: 0, zoom: 15 }); if (done) { const s = sel; home(); toast(`وصلت${s ? ' إلى ' + s.n : ' إلى وجهتك'}`); } else home(); if (me) setMe(me.x, me.y, 0); }
+function stopNav(done = false) {
+  const far = trip.m > 400, end = sel; if (far) { S.trips.n++; S.trips.m += trip.m; S.trips.s += (Date.now() - trip.t0) / 1000; if (me) S.parked = { n: 'سيارتي', x: me.x, y: me.y, c: 'parking', at: Date.now() }; save(); }
+  track = null; host({ t: 'end' }); cancelAnimationFrame(raf); lock?.release?.(); lock = null; geo.navigating(false); follow = false; meMark?.getElement().classList.remove('nav'); if (map.getPitch() > 40 || done) map.easeTo({ pitch: S.three ? 40 : 0, bearing: 0, zoom: 15 }); home(); if (me) setMe(me.x, me.y, 0);
+  if (!done) return; const sec = (Date.now() - trip.t0) / 1000;
+  if (CAR || !far) return toast(`وصلت${end ? ' إلى ' + end.n : ' إلى وجهتك'}`);
+  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>وصلت إلى ${h(end?.n ?? 'وجهتك')}</h2><p>حفظنا مكان سيارتك في الشاشة الرئيسية.</p></div></div><div class="sum"><div><b>${mins(sec)}</b><small>المدة</small></div><div><b>${kmt(trip.m)}</b><small>المسافة</small></div><div><b>${Math.round(trip.m / sec * 3.6)}</b><small>متوسط السرعة كم/س</small></div><div><b>${Math.round(trip.max * 3.6)}</b><small>أعلى سرعة كم/س</small></div></div><div class="acts"><button class="btn go" data-a="ok">تم</button></div></div></div>`, { ok: home }, 'over');
+}
 function navUI() {
-  panel(`<div class="turn" aria-live="off"></div><div class="dock"><div class="lim" hidden></div><div class="sp" hidden><b></b><small>كم/س</small></div><div class="fabs">${fab('voice', S.voice ? 'voice' : 'mute', S.voice ? 'كتم الصوت' : 'تشغيل الصوت', S.voice)}${follow ? '' : fab('re', 'follow', 'العودة إلى موقعي', true)}</div><button class="rep" data-a="rep">${icon('report')}إبلاغ</button><div class="sheet home"><div class="eta"><div class="m"><b></b><p></p></div><button class="btn warn" style="flex:none" data-a="end">إنهاء</button></div></div></div>`,
-    { end: () => stopNav(), rep: reportSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); navUI(); } }, 'nav'); tick();
+  panel(`<div class="turn" aria-live="off"></div><div class="dock"><div class="lim" hidden></div><div class="sp" hidden><b></b><small>كم/س</small></div><div class="fabs">${fab('voice', S.voice ? 'voice' : 'mute', S.voice ? 'كتم الصوت' : 'تشغيل الصوت', S.voice)}${fab('way', 'fuel', 'أماكن على الطريق')}${follow ? '' : fab('re', 'follow', 'العودة إلى موقعي', true)}</div><div class="hz" hidden></div><button class="rep" data-a="rep">${icon('report')}إبلاغ</button><div class="sheet home"><div class="eta"><div class="m"><b></b><p></p></div><button class="btn warn" style="flex:none" data-a="end">إنهاء</button></div></div></div>`,
+    { end: () => stopNav(), way: () => onWay(), rep: reportSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); navUI(); } }, 'nav'); tick();
 }
 function drawNav() { if (!track) return; const t = track; src('route')?.setData(FC([LINE(t.slice(t.s, t.len), { k: 'main' }), ...segs(t.r, t, t.s)]) as any); }
 function tick() {
@@ -152,22 +173,29 @@ function tick() {
   $('.turn', ui).innerHTML = `${icon(MI(s.k))}<div class="m"><div class="n">${a} <small>${u}</small></div><div class="w">${h(step(s))}</div></div>${after && after.k !== 'arrive' && s.d < 180 ? `<div class="then">ثم ${icon(MI(after.k))}</div>` : ''}`;
   const left = t.left(), e = new Date(Date.now() + left * 1000); $('.eta b', ui).textContent = mins(left); $('.eta p', ui).textContent = `${kmt(t.len - t.s)} · الوصول ${e.toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}`;
   if (CAR) host({ t: 'nav', k: s.k, x: s.x, d, s: step(s), left: Math.round(left), rem: t.len - t.s });
+  const z = S.alerts ? haz.find(q => q.s > t.s - 5 && q.s < t.s + Math.max(150, (me?.v ?? 0) * 12)) : undefined, hz = $('.hz', ui); hz.hidden = !z; if (z) hz.innerHTML = `${icon(z.k)}<span>${z.k === 'camera' ? 'كاميرا سرعة' : 'مطب'}<b>${kmt(Math.max(30, z.s - t.s))}</b></span>`;
   const v = Math.round((me?.v ?? 0) * 3.6), sp = $('.sp', ui); sp.hidden = false; $('b', sp).textContent = String(v); sp.classList.toggle('over', limit > 0 && v > limit + 5); const lm = $('.lim', ui); lm.hidden = !limit; lm.textContent = String(limit || '');
 }
+/** cameras always; bumps only when going fast enough for one to matter */
+function warn() {
+  const t = track!, v = me?.v ?? 0; if (!S.alerts || !S.voice) return;
+  for (const q of haz) { const d = q.s - t.s; if (d < 15 || d > Math.max(q.k === 'camera' ? 300 : 90, v * (q.k === 'camera' ? 14 : 7))) continue; const id = q.k + (q.s | 0); if (warned.has(id)) continue; warned.add(id); if (q.k === 'camera') return speak(`كاميرا سرعة بعد ${kmt(d)}`); if (v > 9) return speak('مطب أمامك'); }
+  if (limit && v * 3.6 > limit + 10 && Date.now() - over > 60000) { over = Date.now(); speak(`خفّف السرعة، الحد ${limit}`); }
+}
 function announce() {
-  const t = track!; const n = t.next(), s = t.r.s[n], d = t.stepAt[n] - t.s; if (s.k === 'depart') return; const v = me?.v ?? 0;
+  const t = track!; const n = t.next(), s = t.r.s[n], d = t.stepAt[n] - t.s; if (s.k === 'depart' || s.k === 'arrive' && d < 60) return; const v = me?.v ?? 0;
   // each manoeuvre has three moments: early, near, now. Never repeat one, never go back to an earlier one.
-  const c = cues(v); for (let b = 2; b >= 0; b--) if (d <= c[b]) { const id = `${t.stepAt[n] | 0}:`; if (said.has(id + b)) return; for (let k = 0; k <= b; k++) said.add(id + k); if (S.voice) speak(d < 40 ? step(s) : `بعد ${kmt(d)}، ${step(s)}`); return; }
+  const c = cues(v); for (let b = 2; b >= 0; b--) if (d <= c[b]) { const id = `${t.stepAt[n] | 0}:`; if (said.has(id + b)) return; for (let k = 0; k <= b; k++) said.add(id + k); if (S.voice) speak(d < 40 ? step(s) : s.k === 'arrive' ? `تصل إلى وجهتك بعد ${kmt(d)}` : `بعد ${kmt(d)}، ${step(s)}`); return; }
 }
 async function reroute(why: 'off' | 'live') {
-  if (busy || !me || !sel || !track) return; busy = true; const old = track, dest = sel;
+  if (busy || !me || !sel || !track) return; busy = true; const old = track, dest = sel; if (old.r.s.some(q => q.k === 'stop')) { const ahead = old.r.s.filter((q, i) => q.k === 'stop' && old.stepAt[i] > old.s + 30).length, had = old.r.s.filter(q => q.k === 'stop').length; stops.splice(0, had - ahead); stopMarks(); }
   try {
-    const f = me, [r] = await route([f.x, f.y], [dest.x, dest.y], f.h, 0); if (track !== old) return;
-    if (why === 'off') { track = new Track(r); off = 0; shown = 0; said.clear(); track.project(f.x, f.y, f.h); if (S.voice) speak('تم تغيير المسار'); drawNav(); tick(); }
+    const f = me, [r] = await route([f.x, f.y], [dest.x, dest.y], f.h, 0, stops); if (track !== old) return;
+    if (why === 'off') { track = new Track(r); off = 0; shown = 0; said.clear(); track.project(f.x, f.y, f.h); if (S.voice) speak('تم تغيير المسار'); lookAhead(); drawNav(); tick(); }
     else {
       // what the current plan costs with today's speeds, against the new one
       const now = old.left(), gain = now - r.t, blocked = [...reports.values()].some(q => q.k === 'closed' && q.up >= 2 && old.r.e.some((e, i) => e[0] === q.key && (old.edgeAt[i + 1] ?? old.len) > old.s));
-      if ((blocked || (gain > 120 && gain > now * .1)) && Date.now() - asked > 60000) { asked = Date.now(); if (S.voice) speak(blocked ? 'الطريق أمامك مغلق. وجدنا طريقًا بديلًا' : 'وجدنا طريقًا أسرع'); toast(blocked ? 'الطريق أمامك مغلق' : `يوجد طريق أسرع بـ ${mins(gain, true)}`, ['تغيير الطريق', () => { if (track === old) { track = new Track(r); shown = 0; said.clear(); drawNav(); tick(); } }], 15000); }
+      if ((blocked || (gain > 120 && gain > now * .1)) && Date.now() - asked > 60000) { asked = Date.now(); if (S.voice) speak(blocked ? 'الطريق أمامك مغلق. وجدنا طريقًا بديلًا' : 'وجدنا طريقًا أسرع'); toast(blocked ? 'الطريق أمامك مغلق' : `يوجد طريق أسرع بـ ${mins(gain, true)}`, ['تغيير الطريق', () => { if (track === old) { track = new Track(r); shown = 0; said.clear(); lookAhead(); drawNav(); tick(); } }], 15000); }
     }
   } catch { if (why === 'off') off = -4; } finally { busy = false; }
 }
@@ -189,8 +217,9 @@ function drawAcc() { if (!me || track) return src('acc')?.setData(FC([]) as any)
 async function onFix(f: geo.Fix) {
   const first = !me; me = f;
   if (!track) { setMe(f.x, f.y, 0); drawAcc(); if (follow && wantLocate && screen === 'home') { fly({ center: [f.x, f.y], zoom: first ? 15.8 : map.getZoom(), duration: first ? 1400 : 800 }); } if (first) { rooms(); loadNear(); } return; }
+  if (trip.last && f.acc < 40) { const m = Math.hypot((f.x - trip.last.x) * Math.cos(f.y * Math.PI / 180), f.y - trip.last.y) * 111195; if (m > 4) { if (m < 500) trip.m += m; trip.last = f; } } else trip.last = f; if (f.acc < 25 && f.v < 70) trip.max = Math.max(trip.max, f.v);
   const t = track, d = t.project(f.x, f.y, f.h), bad = d > Math.max(32, Math.min(f.acc * 1.3, 70)); off = bad ? off + 1 : Math.min(off, 0);
-  if (bad) setMe(f.x, f.y, f.h, true); if (off >= 3) reroute('off'); drawNav(); announce(); tick();
+  if (bad) setMe(f.x, f.y, f.h, true); if (off >= 3) reroute('off'); drawNav(); announce(); warn(); tick();
   if (t.len - t.s < 25 && !bad) { if (S.voice) speak('وصلت إلى وجهتك'); return stopNav(true); }
   const m = await call('match', f.x, f.y, f.v > 2 ? f.h : -1).catch(() => null); if (track !== t) return; limit = m?.limit ?? 0;
   // share road speed only: never the first or last 300 m of a trip, never identity
@@ -209,7 +238,7 @@ async function effect(r: live.Report, on: boolean) { // a closure needs two peop
   if (r.k === 'closed') { const b = on && r.up >= 2; await call('block', r.key, b); await call('block', r.key ^ 1, b); } else if (r.k === 'accident' || r.k === 'checkpoint' || r.k === 'jam' || r.k === 'water') await call('delay', r.key, on ? Math.min(r.up, 4) * (r.k === 'accident' ? 90 : 60) : 0);
   touched([r.key, r.key ^ 1]);
 }
-function touched(keys: number[]) { if (track) { const t = track, k = new Set(keys); if (t.r.e.some((e, i) => k.has(e[0]) && (t.edgeAt[i + 1] ?? t.len) > t.s)) { clearTimeout(liveTimer); liveTimer = window.setTimeout(() => reroute('live'), 800); } } else if (screen === 'routes') { clearTimeout(liveTimer); liveTimer = window.setTimeout(async () => { if (screen !== 'routes' || !me || !sel) return; const s = sel, r = await route([me.x, me.y], [s.x, s.y]).catch(() => null); if (r && screen === 'routes' && sel === s) { routes = r; chosen = Math.min(chosen, r.length - 1); showRoutes(false); } }, 1500); } }
+function touched(keys: number[]) { if (track) { const t = track, k = new Set(keys); if (t.r.e.some((e, i) => k.has(e[0]) && (t.edgeAt[i + 1] ?? t.len) > t.s)) { clearTimeout(liveTimer); liveTimer = window.setTimeout(() => reroute('live'), 800); } } else if (screen === 'routes') { clearTimeout(liveTimer); liveTimer = window.setTimeout(async () => { if (screen !== 'routes' || !me || !sel) return; const s = sel, r = await route([me.x, me.y], [s.x, s.y], -1, 2, stops).catch(() => null); if (r && screen === 'routes' && sel === s) { routes = r; chosen = Math.min(chosen, r.length - 1); showRoutes(false); } }, 1500); } }
 live.on.report = (r, fresh) => {
   reports.get(r.id)?.m.remove(); const e = document.createElement('button'); e.className = `rp ${r.up < 2 ? 'un' : ''} ${fresh ? 'new' : ''}`; e.style.setProperty('--c', RC[r.k]); e.innerHTML = icon(r.k); e.setAttribute('aria-label', KIND[r.k]); e.onclick = v => { v.stopPropagation(); showReport(r.id); };
   reports.set(r.id, { ...r, room: roomAt(r.x, r.y), m: new Marker({ element: e }).setLngLat([r.x, r.y]).addTo(map) }); effect(r, true); liveTag();
@@ -224,6 +253,8 @@ live.on.speeds = async s => {
   for (const [k, v, n] of s) if (v < 0) speedOf.delete(k); else speedOf.set(k, [v, n]); call('live', s.map(q => [q[0], q[1] < 0 ? 0 : Math.max(q[1], 3)]));
   clearTimeout(trafficTimer); trafficTimer = window.setTimeout(() => { drawTraffic(); drawRoutes(); }, 120); touched(s.map(q => q[0]));
 };
+let hazT = 0;
+async function drawHaz() { const b = map.getBounds(), l: { k: string; x: number; y: number }[] = S.alerts && map.getZoom() > 14 ? await call('hazardsNear', [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]) : []; src('haz')?.setData(FC(l.map(q => ({ type: 'Feature', properties: { k: q.k }, geometry: { type: 'Point', coordinates: [q.x, q.y] } }))) as any); }
 function drawTraffic() { src('traffic')?.setData(FC(S.traffic ? [...speedOf].flatMap(([k, [v]]) => { const g = shapes.get(k); return g ? [LINE(g.g, { l: level(v, g.free) })] : []; }) : []) as any); }
 live.onError(m => { if (m === 'limit') toast('بلغت الحد الأقصى للبلاغات في هذه الساعة. شكرًا لمساعدتك'); });
 const back = () => { if (track) navUI(); else home(); };
@@ -245,10 +276,10 @@ function settings() {
   const sw = (a: string, t: string, s: string, on: boolean) => `<div class="set"><div class="m">${t}<small>${s}</small></div><button class="sw" role="switch" aria-checked="${on}" aria-label="${t}" data-a="${a}"></button></div>`;
   panel(`<div class="sheet full"><div class="hd"><div><h2>الخريطة والإعدادات</h2></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="list">
   <div class="seg" role="radiogroup" aria-label="الإضاءة">${([['auto', 'حسب الشمس'], ['day', 'نهار'], ['night', 'ليل']] as const).map(([k, n]) => `<button class="chip" role="radio" aria-checked="${S.mode === k}" aria-pressed="${S.mode === k}" data-a="mode" data-k="${k}">${n}</button>`).join('')}</div>
-  ${sw('three', 'مبانٍ وتضاريس ثلاثية الأبعاد', 'ارتفاع معظم المباني تقديري', S.three)}${sw('lite', 'الوضع الخفيف', 'أسرع وأقل استهلاكًا للبطارية', lite())}${sw('traffic', 'حركة المرور على الخريطة', 'من سرعات مستخدمي دربك، وتظهر عند مرور أكثر من سيارة في الشارع', S.traffic)}${sw('share', 'مشاركة سرعة السير', 'من دون اسم، ومن دون بداية الرحلة ونهايتها', !!S.share)}${sw('voice', 'صوت الملاحة', '', S.voice)}
+  ${sw('three', 'مبانٍ وتضاريس ثلاثية الأبعاد', 'ارتفاع معظم المباني تقديري', S.three)}${sw('lite', 'الوضع الخفيف', 'أسرع وأقل استهلاكًا للبطارية', lite())}${sw('traffic', 'حركة المرور على الخريطة', 'من سرعات مستخدمي دربك، وتظهر عند مرور أكثر من سيارة في الشارع', S.traffic)}${sw('share', 'مشاركة سرعة السير', 'من دون اسم، ومن دون بداية الرحلة ونهايتها', !!S.share)}${sw('voice', 'صوت الملاحة', '', S.voice)}${sw('alerts', 'تنبيه الكاميرات والمطبات', 'من بيانات OpenStreetMap، وقد لا تكون كاملة', S.alerts)}${S.trips.n ? `<p>قطعت مع دربك ${kmt(S.trips.m)} في ${mins(S.trips.s)} من القيادة.</p>` : ''}
   <h2 style="margin-top:22px">خرائط دون اتصال</h2><p>يُحفظ البحث وحساب الطرق تلقائيًا. من هنا تنزّل خريطة المحافظة كاملة.</p><div class="packs"></div>
   <p style="padding:20px 0;font-size:13px">بيانات ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation</p></div></div>`,
-  { x: home, mode: b => { S.mode = b.dataset.k as any; save(); paint(); settings(); }, three: () => { S.three = !S.three; save(); paint(); settings(); }, lite: () => { S.lite = !lite(); save(); paint(); settings(); }, traffic: () => { S.traffic = !S.traffic; save(); drawTraffic(); settings(); }, share: () => { S.share = !S.share; save(); settings(); }, voice: () => { S.voice = !S.voice; save(); settings(); },
+  { x: home, mode: b => { S.mode = b.dataset.k as any; save(); paint(); settings(); }, three: () => { S.three = !S.three; save(); paint(); settings(); }, lite: () => { S.lite = !lite(); save(); paint(); settings(); }, traffic: () => { S.traffic = !S.traffic; save(); drawTraffic(); settings(); }, share: () => { S.share = !S.share; save(); settings(); }, voice: () => { S.voice = !S.voice; save(); settings(); }, alerts: () => { S.alerts = !S.alerts; save(); settings(); drawHaz(); },
     get: b => get(index.regions[+b.dataset.i!]), stop: b => jobs.get(index.regions[+b.dataset.i!].id)?.ac.abort(), del: async b => { await drop(index.regions[+b.dataset.i!]); packs(); } }, 'over'); packs();
 }
 async function packs() {
@@ -282,20 +313,20 @@ async function boot() {
   if (!CAR) initNative(); initTiles(); setWorkerUrl(glWorker);
   try { await loadIndex(); } catch { document.body.innerHTML = '<div class="sheet full"><h2>يلزم الاتصال بالإنترنت عند أول استخدام</h2><p>اتصل بالإنترنت وافتح «دربك» مجددًا، وبعدها يعمل من دونه.</p><div class="acts"><button class="btn go" onclick="location.reload()">حاول مجددًا</button></div></div>'; return; }
   live.configure((await config()).live ?? import.meta.env.VITE_LIVE_URL);
-  cats = await (await fetch(new URL('cats.json', document.baseURI))).json(); await call('cats', cats);
+  cats = await (await fetch(new URL('cats.json', document.baseURI))).json(); await call('cats', cats); call('avoid', S.avoid);
   const m = /#p=([\d.]+),([\d.]+),?(.*)/.exec(location.hash), v = S.view ?? [44.387, 33.312, 13.6];
   const st = paint(true)!; map = new GL({ container: 'map', style: st, center: m ? [+m[2], +m[1]] : [v[0], v[1]], zoom: m ? 15.5 : v[2], pitch: S.three && !lite() ? 48 : 0, maxPitch: 70, minZoom: 5, maxZoom: 19.5, maxBounds: [[36.5, 27.6], [51, 39.2]], attributionControl: { compact: true }, pixelRatio: Math.min(devicePixelRatio, lite() ? 1.5 : 2.5), fadeDuration: 150, canvasContextAttributes: { antialias: !lite() } as any });
   (window as any).__map = map;
-  map.setMissingStyleImageResolver(id => { if (map.hasImage(id)) return; const [k, n] = id === 'arrow' ? ['arrow', ''] as const : ['cat', id.slice(2)] as const; map.addImage(id, sprite(k, n, theme.dark), { pixelRatio: 2 }); });
+  map.setMissingStyleImageResolver(id => { if (map.hasImage(id)) return; const [k, n] = id === 'arrow' ? ['arrow', ''] as const : id.startsWith('h-') ? ['haz', id.slice(2)] as const : ['cat', id.slice(2)] as const; map.addImage(id, sprite(k, n, theme.dark), { pixelRatio: 2 }); });
   map.once('load', () => { redraw(); $('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); $('.maplibregl-ctrl-attrib')?.removeAttribute('open'); });
   map.on('dragstart', () => { if (follow) { follow = false; wantLocate = false; if (track) { if (screen === 'nav') navUI(); } else if (screen === 'home') home(); } });
-  map.on('moveend', () => { if (track) return; const c = map.getCenter(); S.view = [c.lng, c.lat, map.getZoom()]; save(); rooms(); });
+  map.on('moveend', () => { clearTimeout(hazT); hazT = window.setTimeout(drawHaz, 250); if (track) return; const c = map.getCenter(); S.view = [c.lng, c.lat, map.getZoom()]; save(); rooms(); });
   const tap = (p: any, ll: any, long: boolean) => { if (track) return; if (screen === 'routes') { const r = map.queryRenderedFeatures([[p.x - 12, p.y - 12], [p.x + 12, p.y + 12]], { layers: ['alt'] })[0]; if (r) { chosen = r.properties.i; showRoutes(false); } return; }
     const f = map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers: ['poi', 'hood', 'town', 'village'].filter(l => map.getLayer(l)) })[0]; if (f && !long) { const g = (f.geometry as any).coordinates; return pick({ n: f.properties.n, x: g[0], y: g[1], c: f.properties.c ?? 'area' }); } if (long) pick({ n: 'مكان على الخريطة', x: ll.lng, y: ll.lat }); else if (screen === 'place') home(); };
   map.on('click', e => tap(e.point, e.lngLat, false)); map.on('contextmenu', e => tap(e.point, e.lngLat, true));
   let hold = 0; map.on('touchstart', e => { clearTimeout(hold); if (e.points.length === 1) hold = window.setTimeout(() => tap(e.point, e.lngLat, true), 550); }); for (const k of ['touchmove', 'touchend', 'touchcancel', 'movestart'] as const) map.on(k, () => clearTimeout(hold));
   home(); if (m) pick({ n: decodeURIComponent(m[3] || '') || 'مكان على الخريطة', x: +m[2], y: +m[1] });
-  loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); loading.then(loadNear).then(sweep).catch(() => {});
+  loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); loading.then(drawHaz).then(loadNear).then(sweep).catch(() => {});
   if (CAR) return initCar();
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
   setInterval(() => { if (!document.hidden) { paint(); liveTag(); } }, 60000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);

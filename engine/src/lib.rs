@@ -22,7 +22,7 @@ pub struct Engine {
     region: HashMap<u32, (u32, u32)>, // region -> (first edge, count)
     raw_turns: Vec<(u32, u32, u32)>, bans: HashSet<(u32, u32)>,
     adj_off: Vec<u32>, adj: Vec<u32>, grid: Vec<(u64, u32)>, dirty: bool,
-    pub live: HashMap<u32, f32>, pub blocked: HashSet<u32>, pub delay: HashMap<u32, f32>,
+    pub live: HashMap<u32, f32>, pub blocked: HashSet<u32>, pub delay: HashMap<u32, f32>, pub avoid: u32,
     ver: usize, g: Vec<f32>, from: Vec<u32>, stamp: Vec<u32>, cur: u32,
 }
 
@@ -173,7 +173,8 @@ impl Engine {
     }
     fn cost(&self, de: u32) -> f64 {
         let e = &self.edges[(de / 2) as usize];
-        self.secs(de) * if e.flags & PRIVATE != 0 { 4.0 } else { match e.class { 8 => 1.35, 9 => 2.0, 10 => 1.5, _ => 1.0 } }
+        let pref = if self.avoid == 0 { 1.0 } else { (if self.avoid & 1 != 0 { match e.class { 0 => 6.0, 1 => 2.5, _ => 1.0 } } else { 1.0 }) * (if self.avoid & 2 != 0 { match e.class { 6 => 1.7, 7..=10 => 3.0, _ => 1.0 } } else { 1.0 }) };
+        pref * self.secs(de) * if e.flags & PRIVATE != 0 { 4.0 } else { match e.class { 8 => 1.35, 9 => 2.0, 10 => 1.5, _ => 1.0 } }
     }
     fn turn_cost(&self, a: u32, b: u32) -> f64 {
         if a ^ 1 == b { return 45.0; }

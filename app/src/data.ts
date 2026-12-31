@@ -65,7 +65,7 @@ export async function blob(f: string): Promise<ArrayBuffer> {
   const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2);
   return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b;
 }
-export const packFiles = (r: Region, bld: boolean) => ['tiles/base.pmtiles', 'terrain.pmtiles', `tiles/${r.id}.pmtiles`, ...(bld ? [`tiles/${r.id}-b.pmtiles`] : []), 'graph/base.bin', `graph/${r.id}.bin`, `search/${r.id}.bin`];
+export const packFiles = (r: Region, bld: boolean) => ['tiles/base.pmtiles', 'terrain.pmtiles', `tiles/${r.id}.pmtiles`, ...(bld ? [`tiles/${r.id}-b.pmtiles`] : []), 'graph/base.bin', `graph/${r.id}.bin`, `search/${r.id}.bin`, `hazard/${r.id}.bin`];
 /** 0 = not on the phone, 1 = older version, 2 = current */
 export async function has(f: string) { const r = await (await caches.open(CACHE)).match(key(f)); return !r ? 0 : (r.headers.get('x-v') ?? index.v) === index.v ? 2 : 1; }
 export async function download(fs: string[], on: (bytes: number) => void, signal: AbortSignal) {

@@ -1,5 +1,6 @@
 /** Hand-drawn 24px line icons + map sprites painted at run time (no sprite download). */
 const P: Record<string, string> = {
+  mic: 'M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3zM6 11.500a6 6 0 0 0 12 0M12 17.500V21M9 21h6', plus: 'M12 5v14M5 12h14', camera: 'M4 8h3l1.500-2.500h7L17 8h3v11H4zM12 10.500a3 3 0 1 1 0 6 3 3 0 0 1 0-6z', bump: 'M3 17h4c2 0 2.500-6 5-6s3 6 5 6h4', 'm-stop': 'M12 21c5-6 7-8.600 7-11.500a7 7 0 1 0-14 0C5 12.400 7 15 12 21zM9.500 9.500h5',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20', x: 'M6 6l12 12M18 6 6 18', back: 'M9 5l7 7-7 7', locate: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z', follow: 'M12 3l7 18-7-4.5L5 21z',
   layers: 'M12 4l9 5-9 5-9-5zM4 13.5l8 4.5 8-4.5', report: 'M12 4 21.5 20h-19zM12 10v4.5M12 17.2v.3', go: 'M5 20V12a4 4 0 0 1 4-4h9M14 4l4 4-4 4', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', work: 'M4 8h16v11H4zM9 8V5h6v3', star: 'M12 4l2.5 5.3 5.7.7-4.2 4 1.1 5.8L12 17l-5.1 2.8L8 14l-4.2-4 5.7-.7z', down: 'M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14', del: 'M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13', phone: 'M6 4h3l1.5 4.5L8.5 10a11 11 0 0 0 5.5 5.5l1.5-2L20 15v3a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2z',
   voice: 'M4 10v4h3.5L12 18V6L7.5 10zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11', mute: 'M4 10v4h3.5L12 18V6L7.5 10zM16 9.5l5 5M21 9.5l-5 5', share: 'M12 15V4M8 7.5 12 4l4 3.5M6 12v8h12v-8', up: 'M12 19V5M6 11l6-6 6 6', clock: 'M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM12 8v4.5l3 2', pin: 'M12 21c5-6 7-8.6 7-11.5a7 7 0 1 0-14 0C5 12.4 7 15 12 21zM12 7.5a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z', edit: 'M4 20l1-4L16 5l3 3L8 19z', like: 'M5 12.5l4.5 4.5L19 7.5',
@@ -13,10 +14,11 @@ const path = (n: string) => P[n] ?? P[alias[n]] ?? P.dot;
 export const icon = (n: string, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path(n)}"/></svg>`;
 export const CATC: Record<string, string> = { food: '#e8743b', cafe: '#a8693d', bakery: '#c98b2e', fuel: '#3f7fd1', pharmacy: '#1f9d63', hospital: '#d8434e', clinic: '#d8606a', mosque: '#0f9aa6', church: '#8a6cc4', bank: '#5b6fb8', hotel: '#a4539b', school: '#8a6a3b', university: '#8a6a3b', park: '#3f9a4d', nature: '#3f9a4d', airport: '#44597a', mall: '#c2477d', market: '#c2477d', shop: '#c2477d', tourism: '#b98320', police: '#2f4f8f', gov: '#5f7080', car: '#5f7080' };
 export const RC: Record<string, string> = { accident: '#e23d3d', closed: '#b3202e', hole: '#a8693d', jam: '#f07a1a', checkpoint: '#3a5bbf', water: '#1e8fc2' };
-export function sprite(kind: 'cat' | 'arrow', name: string, dark: boolean): ImageData {
+export function sprite(kind: 'cat' | 'arrow' | 'haz', name: string, dark: boolean): ImageData {
   const s = 52, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d', { willReadFrequently: true })!;
   g.lineCap = g.lineJoin = 'round';
   if (kind === 'arrow') { g.strokeStyle = dark ? '#cfe0f0' : '#4b626e'; g.lineWidth = 5; g.stroke(new Path2D('M8 26H44M32 14 44 26 32 38')); return g.getImageData(0, 0, s, s); }
+  if (kind === 'haz') { g.fillStyle = name === 'camera' ? '#d8323f' : '#ffb020'; g.beginPath(); if (name === 'camera') g.arc(26, 26, 20, 0, 7); else { g.moveTo(26, 6); g.lineTo(47, 43); g.lineTo(5, 43); g.closePath(); } g.fill(); g.lineWidth = 3; g.strokeStyle = dark ? '#0c1523' : '#fff'; g.stroke(); g.translate(13, name === 'camera' ? 13 : 16); g.scale(26 / 24, 26 / 24); g.strokeStyle = name === 'camera' ? '#fff' : '#2a1a00'; g.lineWidth = 2.2; g.stroke(new Path2D(path(name))); return g.getImageData(0, 0, s, s); }
   g.fillStyle = CATC[name] ?? '#74858f'; g.beginPath(); g.roundRect(5, 5, 42, 42, 15); g.fill(); g.lineWidth = 3; g.strokeStyle = dark ? '#0c1523' : '#fff'; g.stroke();
   g.translate(12, 12); g.scale(28 / 24, 28 / 24); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(new Path2D(path(name))); return g.getImageData(0, 0, s, s);
 }

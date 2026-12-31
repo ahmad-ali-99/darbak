@@ -1,6 +1,7 @@
 import os, numpy as np, shapely
 RAW=os.environ.get("DARBAK_RAW","/home/user/raw"); OUT=os.environ.get("DARBAK_OUT","/home/user/out")
 # region index is stable: it is part of every road id. 0 = national main roads.
+HAZARDS=["camera","bump"]
 REGIONS=["base","IQ-BG","IQ-BA","IQ-NI","IQ-AR","IQ-SU","IQ-DA","IQ-KI","IQ-AN","IQ-SD","IQ-DI","IQ-BB","IQ-KA","IQ-NA","IQ-QA","IQ-WA","IQ-DQ","IQ-MA","IQ-MU","IQ-HA"]
 AR={"IQ-BG":"بغداد","IQ-BA":"البصرة","IQ-NI":"نينوى","IQ-AR":"أربيل","IQ-SU":"السليمانية","IQ-DA":"دهوك","IQ-KI":"كركوك","IQ-AN":"الأنبار","IQ-SD":"صلاح الدين","IQ-DI":"ديالى","IQ-BB":"بابل","IQ-KA":"كربلاء","IQ-NA":"النجف","IQ-QA":"القادسية","IQ-WA":"واسط","IQ-DQ":"ذي قار","IQ-MA":"ميسان","IQ-MU":"المثنى","IQ-HA":"حلبجة"}
 import json as _json 

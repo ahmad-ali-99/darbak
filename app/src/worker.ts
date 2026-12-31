@@ -4,7 +4,8 @@ let X: any, mem: WebAssembly.Memory;
 const ready = WebAssembly.instantiateStreaming(fetch(wasmUrl), {}).catch(async () => WebAssembly.instantiate(await (await fetch(wasmUrl)).arrayBuffer(), {})).then(r => { X = (r as any).instance.exports; mem = X.memory; });
 const out = (n: number) => new TextDecoder().decode(new Uint8Array(mem.buffer, X.out_ptr(), n).slice());
 
-export interface Hit { c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string }
+export interface Hazard { k: string; x: number; y: number; s: number }
+export interface Hit { hrs?: string; off?: number; c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string }
 interface Row extends Hit { k: string; t: string[]; a: number }
 const rows: Row[] = [], have = new Set<number>(); let cats: string[] = [];
 const MAP: Record<string, string> = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ی': 'ي', 'ێ': 'ي', 'ې': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ۆ': 'و', 'ۇ': 'و', 'ة': 'ه', 'ە': 'ه', 'ہ': 'ه', 'ھ': 'ه', 'گ': 'ك', 'ک': 'ك', 'چ': 'ج', 'پ': 'ب', 'ڤ': 'ف', 'ژ': 'ز', 'ڕ': 'ر', 'ڵ': 'ل' };
@@ -18,8 +19,8 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot((bx 
 function addRows(g: number, buf: ArrayBuffer) {
   if (have.has(g)) return; have.add(g);
   for (const l of new TextDecoder().decode(buf).split('\n')) {
-    const a = l.split('\t'); if (a.length < 7) continue; const ar = toks(a[4]), t = [...ar, ...toks(a[5])];
-    rows.push({ c: +a[0], r: +a[1], x: +a[2] / 1e5, y: +a[3] / 1e5, n: a[4], en: a[5], ph: a[6], g, k: ' ' + t.join(' '), t, a: ar.length });
+    const a = l.split('\t'); if (a.length < 5) continue; const ar = toks(a[4]), t = [...ar, ...toks(a[5] ?? '')];
+    rows.push({ c: +a[0], r: +a[1], x: +a[2] / 1e5, y: +a[3] / 1e5, n: a[4], en: a[5] ?? '', ph: a[6] ?? '', hrs: a[7] || undefined, g, k: ' ' + t.join(' '), t, a: ar.length });
   }
 }
 function lev1(a: string, b: string) { // within one edit
@@ -46,7 +47,7 @@ function find(q: string, at: Pt, limit: number, radius = Infinity, cat?: number)
   } };
   pass(false); if (!res.length && T.length) pass(true);
   res.sort((a, b) => b[0] - a[0]); const o: Hit[] = [];
-  for (const [, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, g: r.g, d: dist(at.x, at.y, r.x, r.y) }); if (o.length >= limit) break; }
+  for (const [, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, d: dist(at.x, at.y, r.x, r.y) }); if (o.length >= limit) break; }
   return o;
 }
 const NEAR = /^(.*?)(?:^|\s)(يم|بالقرب من|قرب|قريبة من|قريب من|بجوار|أمام|امام|قبالة|وراء|قريب|بجانب|جنب|جوار|مقابل|كبال|گبال|بصف|ورا|خلف)\s+(.+)$/;
@@ -75,10 +76,29 @@ function around(at: Pt) {
   }
   return { area: a?.n, mark: l?.n, md: l && dist(at.x, at.y, l.x, l.y), town: town?.n };
 }
+/** walk a route once and report what lies within `width` metres of it, with the distance along it */
+function onLine<T extends Pt>(line: [number, number][], things: T[], width: number): (T & { s: number; off: number })[] {
+  const cell = .01, grid = new Map<string, T[]>(); for (const t of things) { const k = `${Math.floor(t.x / cell)},${Math.floor(t.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(t); }
+  const best = new Map<T, { s: number; off: number }>(); let s = 0; const r = Math.ceil(width / 111195 / cell / .82);
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1], [bx, by] = line[i], k = Math.cos(ay * Math.PI / 180), dx = (bx - ax) * k, dy = by - ay, l2 = dx * dx + dy * dy, len = Math.sqrt(l2) * 111195;
+    for (let cx = Math.floor(Math.min(ax, bx) / cell) - r; cx <= Math.floor(Math.max(ax, bx) / cell) + r; cx++) for (let cy = Math.floor(Math.min(ay, by) / cell) - r; cy <= Math.floor(Math.max(ay, by) / cell) + r; cy++) for (const t of grid.get(`${cx},${cy}`) ?? []) {
+      const u = l2 ? Math.max(0, Math.min(1, ((t.x - ax) * k * dx + (t.y - ay) * dy) / l2)) : 0, off = Math.hypot((t.x - ax) * k - dx * u, t.y - ay - dy * u) * 111195;
+      if (off <= width) { const b = best.get(t); if (!b || off < b.off) best.set(t, { s: s + len * u, off }); }
+    }
+    s += len;
+  }
+  return [...best].map(([t, b]) => ({ ...t, ...b })).sort((a, b) => a.s - b.s);
+}
+const HK = ['camera', 'bump']; const hazard: { k: string; x: number; y: number }[] = [], hz = new Set<number>();
 const api: Record<string, (...a: any[]) => any> = {
   cats: (c: string[]) => { cats = c; },
   graph: (i: number, b: ArrayBuffer) => { const p = X.alloc(b.byteLength); new Uint8Array(mem.buffer, p, b.byteLength).set(new Uint8Array(b)); if (X.load(i, p, b.byteLength)) throw new Error('graph'); },
-  rows: addRows, search, around,
+  rows: addRows, search, around, avoid: (b: number) => X.avoid(b),
+  hazards: (g: number, b: ArrayBuffer) => { if (hz.has(g)) return; hz.add(g); for (const [k, x, y] of JSON.parse(new TextDecoder().decode(b))) hazard.push({ k: HK[k], x: x / 1e5, y: y / 1e5 }); },
+  hazardsNear: (b: number[]) => hazard.filter(h => h.x > b[0] && h.x < b[2] && h.y > b[1] && h.y < b[3]),
+  hazardsOn: (l: [number, number][]) => onLine(l, hazard, 14),
+  along: (l: [number, number][], c: string) => { const i = cats.indexOf(c), seen: Hit[] = []; for (const r of onLine(l, rows.filter(r => r.c === i), 900)) { if (seen.length >= 25) break; if (!seen.some(q => q.n === r.n && Math.abs(q.d! - r.s) < 400)) seen.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, d: r.s, off: r.off } as Hit); } return seen; },
   route: (o: number[], d: number[], h: number, alts: number) => { const r = JSON.parse(out(X.route(o[0], o[1], d[0], d[1], h, alts))); if (r.error) throw new Error(r.error); return r.routes; },
   match: (x: number, y: number, h: number) => { const s = out(X.matched(x, y, h)); if (!s) return null; const a = s.split('\t'); return { key: +a[0], dist: +a[1], x: +a[2], y: +a[3], b: +a[4], free: +a[5], limit: +a[6], name: a[7] }; },
   live: (v: [number, number][]) => { for (const [k, s] of v) X.live(k, s); },

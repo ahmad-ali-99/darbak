@@ -1,0 +1,31 @@
+# Runs the real APK on an Android emulator: map, search, route, navigation, and GPS with the screen off.
+name: android-test
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ['android/**', 'app/src/native.ts', 'app/src/geo.ts', 'app/e2e/android.cjs', '.github/workflows/android-test.yml'] }
+permissions: { contents: read }
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: |
+          cd app && npm ci && VITE_DATA_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/" npx vite build && npx cap sync android
+          cd ../android && bash ./gradlew -q assembleDebug; mkdir -p /tmp/t /tmp/shots && cd /tmp/t && npm init -y >/dev/null && npm i playwright
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: cp app/e2e/android.cjs /tmp/t/ && node /tmp/t/android.cjs "$PWD/android/app/build/outputs/apk/debug/app-debug.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: android-shots, path: /tmp/shots }

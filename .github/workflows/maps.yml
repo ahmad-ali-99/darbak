@@ -23,7 +23,8 @@ jobs:
       - name: Build
         run: |
           REL=$(curl -fsS 'https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&delimiter=/&prefix=release/' | grep -oE 'release/[0-9]{4}-[0-9-]+\.[0-9]+/' | sort | tail -1 | cut -d/ -f2)
-          echo "release $REL"; FETCH=1 ./data/build.sh "$REL" /tmp/site-data; tar -C /tmp/site-data -cf /tmp/maps.tar .
+          echo "release $REL"; gh release download maps -p osm.tgz -D /tmp 2>/dev/null && tar -xzf /tmp/osm.tgz -C /mnt/raw || echo "::warning::no OpenStreetMap places"
+          export DARBAK_REV=".$GITHUB_RUN_NUMBER"; FETCH=1 ./data/build.sh "$REL" /tmp/site-data; tar -C /tmp/site-data -cf /tmp/maps.tar .
       - name: Publish
         run: |
           gh release view maps >/dev/null 2>&1 || gh release create maps --title "Map data" --notes "Built automatically. © OpenStreetMap contributors, Overture Maps Foundation"
