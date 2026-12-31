@@ -25,6 +25,7 @@ const kept: Record<string, any> = {}, sent: Record<string, string> = {};
 const put = (n: string, f: any[]) => { const k = JSON.stringify(f); if (sent[n] === k) return; sent[n] = k; kept[n] = FC(f); (map?.getSource(n) as GeoJSONSource | undefined)?.setData(kept[n]); };
 const html = (e: HTMLElement | null, h: string) => { if (e && (e as any).__h !== h) { (e as any).__h = h; e.innerHTML = h; } };
 let cats: string[] = [], map: GL, me: geo.Fix | null = null, follow = false, wantLocate = false;
+declare const __BUILD__: string;
 type Screen = 'home' | 'place' | 'routes' | 'nav' | 'over'; let screen: Screen = 'home';
 
 function toast(t: string, act?: [string, () => void], ms = 4200) {
@@ -35,12 +36,12 @@ function toast(t: string, act?: [string, () => void], ms = 4200) {
 /** render a panel; data-a attributes are the actions */
 function panel(html: string, acts: Record<string, (el: HTMLElement) => void>, s: Screen) {
   screen = s; ui.innerHTML = html; const go = (e: Event) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b && ui.contains(b)) acts[b.dataset.a!]?.(b); };
-  ui.onclick = go; liveTag(); requestAnimationFrame(pad);
+  ui.onclick = go; if (map) unpin(); liveTag(); requestAnimationFrame(pad);
 }
 const padding = () => { const s = $('.dock', ui)?.offsetHeight ?? 0; if (area) return { left: area[0], top: area[1] + (track ? (area[3] - area[1]) * .4 : 0), right: innerWidth - area[2], bottom: innerHeight - area[3] }; return innerWidth >= 760 ? { left: 0, right: 420, top: 0, bottom: 0 } : { bottom: Math.min(s, innerHeight * .6), top: screen === 'nav' ? innerHeight * .34 : 0, left: 0, right: 0 }; };
 /** setPadding cancels a running camera move, so wait for it to finish */
 const pad = () => { if (!map) return; if (map.isMoving()) map.once('moveend', () => requestAnimationFrame(pad)); else { const a = map.getPadding(), b = padding(); if (Object.keys(b).some(k => Math.abs((a as any)[k] - (b as any)[k]) > 1)) map.setPadding(b); } };
-const fly = (o: any) => { flying = performance.now() + (o.duration ?? 900) + 120; requestAnimationFrame(() => requestAnimationFrame(() => map.easeTo({ duration: 900, ...o, padding: padding() }))); };
+const fly = (o: any) => { flying = performance.now() + (o.duration ?? 900) + 120; unpin(); requestAnimationFrame(() => requestAnimationFrame(() => map.easeTo({ duration: 900, ...o, padding: padding() }))); };
 const fab = (a: string, i: string, l: string, on = false) => `<button class="fab ${on ? 'on' : ''}" data-a="${a}" aria-label="${l}">${icon(i)}</button>`;
 const row = (o: { ic: string; c?: string; t: string; s?: string; d?: string; a: string; i?: number }) => `<button class="row" data-a="${o.a}" data-i="${o.i ?? ''}"><span class="b" style="--c:${o.c ?? '#0a7f8c'}">${icon(o.ic)}</span><span class="m"><b>${h(o.t)}</b><small>${h(o.s ?? '')}</small></span><span class="d">${h(o.d ?? '')}</span></button>`;
 
@@ -226,7 +227,7 @@ function frame(now: number) {
     const c = Math.cos(f.y * Math.PI / 180), a = f.h * Math.PI / 180, dx = (gx - pos.x) * c, dy = gy - pos.y, along = dx * Math.sin(a) + dy * Math.cos(a); if (along < 0 && along * 111195 > -30) { gx -= along * Math.sin(a) / c; gy -= along * Math.cos(a); }
   }
   const was = pos ?? { x: gx, y: gy, b: gb }, far = Math.hypot((gx - was.x) * .84, gy - was.y) * 111195, k = far > 200 ? 1 : t && off < 1 ? ease(12) : ease(2.5);
-  pos = { x: was.x + (gx - was.x) * k, y: was.y + (gy - was.y) * k, b: gb < 0 ? was.b : turnTo(was.b, gb, ease(5)) }; setMe(pos.x, pos.y, t ? pos.b : 0, !!t); const still = far * (1 - k) < .15;
+  pos = { x: was.x + (gx - was.x) * k, y: was.y + (gy - was.y) * k, b: gb < 0 ? was.b : turnTo(was.b, gb, ease(5)) }; const still = far * (1 - k) < .15;
   if (follow && now > flying && !(map as any).__touching) {
     camera = true; // our own move: listeners that react to the user's moves ignore it
     if (t) { bear = turnTo(bear, gb, ease(2)); const z = 17.6 - Math.min(2.4, speed / 12); if (Math.abs(z - zoomTo) > .35) zoomTo = z; const c = map.getCenter(), dz = (zoomTo - map.getZoom()) * ease(1), dp = ((S.three ? 58 : 40) - map.getPitch()) * ease(2);
@@ -234,14 +235,24 @@ function frame(now: number) {
     else if (screen === 'home') map.jumpTo({ center: [pos.x, pos.y] });
     camera = false;
   }
+  setMe(pos.x, pos.y, t ? pos.b : 0, !!t);
   if (t || !still || now < flying || f.v > 2 && age < 1.5) raf = requestAnimationFrame(frame);
 }
 
 // ---------- me ----------
 let meMark: Marker | null = null, lastSpd: { key: number; at: number } | null = null, spd: [number, number][] = [], began = 0;
+/** the moment the map stops following, hand the arrow back to its real place on the map */
+const unpin = () => { if (pos) { setMe(pos.x, pos.y, track ? pos.b : 0, !!track); wake(); } };
+/** While the map follows us the arrow is a fixed picture on the glass and only the map moves under it.
+ *  A map-bound marker would be re-projected every frame, which shimmers on some phone GPUs. */
+let glass: HTMLElement | null = null, gkey = '';
+const ARROW = '<svg viewBox="0 0 54 60"><path d="M27 9 46 50 27 41 8 50z" fill="#0004"/><path d="M27 5 46 46 27 37 8 46z" fill="#12c2cc" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>';
 function setMe(x: number, y: number, b: number, nav = false) {
-  if (!meMark) { const e = document.createElement('div'); e.className = 'me'; e.innerHTML = '<svg viewBox="0 0 54 54"><path d="M27 5 46 46 27 37 8 46z" fill="#12c2cc" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>'; meMark = new Marker({ element: e, rotationAlignment: 'map', pitchAlignment: 'map', subpixelPositioning: true, opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map); }
-  meMark.setLngLat([x, y]).setRotation(b); meMark.getElement().classList.toggle('nav', nav);
+  if (!meMark) { const e = document.createElement('div'); e.className = 'me'; e.innerHTML = ARROW; meMark = new Marker({ element: e, rotationAlignment: 'map', pitchAlignment: 'map', subpixelPositioning: true, opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map); glass = document.createElement('div'); glass.className = 'glass'; glass.innerHTML = `<div class="gi">${ARROW}</div>`; map.getContainer().append(glass); }
+  const el = meMark.getElement(), fixed = follow && performance.now() > flying && !(map as any).__touching && (nav || screen === 'home');
+  if (el.classList.contains('nav') !== nav) el.classList.toggle('nav', nav); if (el.classList.contains('off') !== fixed) el.classList.toggle('off', fixed);
+  if (fixed) { const c = map.project(map.getCenter()), k = `${Math.round(c.x)},${Math.round(c.y)},${nav ? Math.round((b - map.getBearing()) / 2) * 2 : 0},${nav},${nav ? Math.round(map.getPitch() / 4) * 4 : 0}`; if (k !== gkey) { gkey = k; const [gx, gy, r, , t] = k.split(','); glass!.className = `glass on ${nav ? 'nav' : ''}`; glass!.style.transform = `translate(${gx}px,${gy}px)`; (glass!.firstChild as HTMLElement).style.transform = nav ? `perspective(300px) rotateX(${t}deg) rotateZ(${r}deg)` : ''; } }
+  else { if (gkey) { gkey = ''; glass!.className = 'glass'; } meMark.setLngLat([x, y]).setRotation(b); }
 }
 let accAt = { x: 0, y: 0, r: 0 };
 /** the halo matters only when the signal is poor; small changes are ignored so it does not shimmer */
@@ -255,7 +266,7 @@ async function onFix(f: geo.Fix) {
   if (trip.last && f.acc < 40) { const m = Math.hypot((f.x - trip.last.x) * Math.cos(f.y * Math.PI / 180), f.y - trip.last.y) * 111195; if (m > 4) { if (m < 500) trip.m += m; trip.last = f; } } else trip.last = f; if (f.acc < 25 && f.v < 70) trip.max = Math.max(trip.max, f.v);
   const t = track, d = t.project(f.x, f.y, f.h), bad = d > Math.max(32, Math.min(f.acc * 1.3, 70)); off = bad ? off + 1 : Math.min(off, 0);
   wake(); if (off >= 3) reroute('off'); drawNav(); announce(); warn(); tick();
-  if (t.len - t.s < 25 && !bad) { if (S.voice) speak('وصلت إلى وجهتك'); return stopNav(true); }
+  if (!bad && (t.len - t.s < 25 || t.len - t.s < 55 && f.v < 1.5)) { if (S.voice) speak('وصلت إلى وجهتك'); return stopNav(true); }
   const m = await call('match', f.x, f.y, f.v > 2 ? f.h : -1).catch(() => null); if (track !== t) return; limit = m?.limit ?? 0;
   // share road speed only: never the first or last 300 m of a trip, never identity
   if (!began) began = t.s; const ok = S.share && m && m.dist < 25 && f.acc < 40 && t.s > 300 && t.len - t.s > 300;
@@ -314,7 +325,7 @@ function settings() {
   <div class="seg" role="radiogroup" aria-label="الإضاءة">${([['auto', 'حسب الشمس'], ['day', 'نهار'], ['night', 'ليل']] as const).map(([k, n]) => `<button class="chip" role="radio" aria-checked="${S.mode === k}" aria-pressed="${S.mode === k}" data-a="mode" data-k="${k}">${n}</button>`).join('')}</div>
   ${sw('three', 'مبانٍ وتضاريس ثلاثية الأبعاد', 'ارتفاع معظم المباني تقديري', S.three)}${sw('lite', 'الوضع الخفيف', 'أسرع وأقل استهلاكًا للبطارية', lite())}${sw('traffic', 'حركة المرور على الخريطة', 'من سرعات مستخدمي دربك، وتظهر عند مرور أكثر من سيارة في الشارع', S.traffic)}${sw('share', 'مشاركة سرعة السير', 'من دون اسم، ومن دون بداية الرحلة ونهايتها', !!S.share)}${sw('voice', 'صوت الملاحة', '', S.voice)}${sw('alerts', 'تنبيه الكاميرات والمطبات', 'من بيانات OpenStreetMap، وقد لا تكون كاملة', S.alerts)}${S.trips.n ? `<p>قطعت مع دربك ${kmt(S.trips.m)} في ${mins(S.trips.s)} من القيادة.</p>` : ''}
   <h2 style="margin-top:22px">خرائط دون اتصال</h2><p>يُحفظ البحث وحساب الطرق تلقائيًا. من هنا تنزّل خريطة المحافظة كاملة.</p><div class="packs"></div>
-  <p style="padding:20px 0;font-size:13px">الشوارع محدّثة حتى ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation</p></div></div>`,
+  <p style="padding:20px 0;font-size:13px">نسخة التطبيق ${__BUILD__} · الشوارع محدّثة حتى ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation</p></div></div>`,
   { x: home, mode: b => { S.mode = b.dataset.k as any; save(); paint(); settings(); }, three: () => { S.three = !S.three; save(); paint(); settings(); }, lite: () => { S.lite = !lite(); save(); paint(); settings(); }, traffic: () => { S.traffic = !S.traffic; save(); drawTraffic(); settings(); }, share: () => { S.share = !S.share; save(); settings(); }, voice: () => { S.voice = !S.voice; save(); settings(); }, alerts: () => { S.alerts = !S.alerts; save(); settings(); drawHaz(); },
     get: b => get(index.regions[+b.dataset.i!]), stop: b => jobs.get(index.regions[+b.dataset.i!].id)?.ac.abort(), del: async b => { await drop(index.regions[+b.dataset.i!]); packs(); } }, 'over'); packs();
 }
@@ -351,23 +362,23 @@ async function boot() {
   live.configure((await config()).live ?? import.meta.env.VITE_LIVE_URL);
   cats = await (await fetch(new URL('cats.json', document.baseURI))).json(); await call('cats', cats); call('avoid', S.avoid);
   const m = /#p=([\d.]+),([\d.]+),?(.*)/.exec(location.hash), v = S.view ?? [44.387, 33.312, 13.6];
-  const st = paint(true)!; map = new GL({ container: 'map', style: st, center: m ? [+m[2], +m[1]] : [v[0], v[1]], zoom: m ? 15.5 : v[2], pitch: S.three && !lite() ? 48 : 0, maxPitch: 70, minZoom: 5, maxZoom: 19.5, maxBounds: [[36.5, 27.6], [51, 39.2]], attributionControl: false, pixelRatio: Math.min(devicePixelRatio, lite() ? 1.5 : 2.5), fadeDuration: 150, canvasContextAttributes: { antialias: !lite() } as any });
+  const st = paint(true)!; map = new GL({ container: 'map', style: st, center: m ? [+m[2], +m[1]] : [v[0], v[1]], zoom: m ? 15.5 : v[2], pitch: S.three && !lite() ? 48 : 0, maxPitch: 70, minZoom: 5, maxZoom: 19.5, maxBounds: [[36.5, 27.6], [51, 39.2]], attributionControl: false, pixelRatio: Math.min(devicePixelRatio, lite() ? 1.5 : 2.5), fadeDuration: 320, canvasContextAttributes: { antialias: !lite() } as any });
   (window as any).__map = map;
   map.setMissingStyleImageResolver(id => { if (map.hasImage(id)) return; const [k, n] = id === 'arrow' ? ['arrow', ''] as const : id.startsWith('h-') ? ['haz', id.slice(2)] as const : ['cat', id.slice(2)] as const; map.addImage(id, sprite(k, n, theme.dark), { pixelRatio: 2 }); });
   map.once('load', redraw);
   // the data licence asks for a visible credit: plain small text, not something that looks like a warning
   const cr = document.createElement('a'); cr.className = 'credit'; cr.href = 'https://www.openstreetmap.org/copyright'; cr.target = '_blank'; cr.rel = 'noopener'; cr.dir = 'ltr'; cr.textContent = '© OpenStreetMap'; $('#map').after(cr);
-  map.on('dragstart', () => { if (follow) { follow = false; wantLocate = false; if (track) { if (screen === 'nav') navUI(); } else if (screen === 'home') home(); } });
+  map.on('dragstart', () => { if (follow) { follow = false; wantLocate = false; unpin(); if (track) { if (screen === 'nav') navUI(); } else if (screen === 'home') home(); } });
   map.on('moveend', () => { if (camera) return; relief(); clearTimeout(hazT); hazT = window.setTimeout(drawHaz, 250); if (track) return; const c = map.getCenter(); S.view = [c.lng, c.lat, map.getZoom()]; save(); rooms(); });
   const tap = (p: any, ll: any, long: boolean) => { if (track) return; if (screen === 'routes') { const r = map.queryRenderedFeatures([[p.x - 12, p.y - 12], [p.x + 12, p.y + 12]], { layers: ['alt'] })[0]; if (r) { chosen = r.properties.i; showRoutes(false); } return; }
     const f = map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers: ['poi', 'hood', 'town', 'village'].filter(l => map.getLayer(l)) })[0]; if (f && !long) { const g = (f.geometry as any).coordinates; return pick({ n: f.properties.n, x: g[0], y: g[1], c: f.properties.c ?? 'area' }); } if (long) pick({ n: 'مكان على الخريطة', x: ll.lng, y: ll.lat }); else if (screen === 'place') home(); };
   map.on('click', e => tap(e.point, e.lngLat, false)); map.on('contextmenu', e => tap(e.point, e.lngLat, true));
-  let hold = 0; map.on('touchstart', e => { clearTimeout(hold); if (e.points.length === 1) hold = window.setTimeout(() => tap(e.point, e.lngLat, true), 550); }); for (const k of ['touchmove', 'touchend', 'touchcancel', 'movestart'] as const) map.on(k, () => { if (!camera) clearTimeout(hold); }); const touch = (v: boolean) => () => { (map as any).__touching = v; if (!v) wake(); }; for (const k of ['zoomstart', 'rotatestart', 'pitchstart'] as const) map.on(k, (e: any) => { if (e.originalEvent) touch(true)(); }); for (const k of ['zoomend', 'rotateend', 'pitchend'] as const) map.on(k, (e: any) => { if (e.originalEvent || (map as any).__touching && !camera) touch(false)(); });
+  let hold = 0; map.on('touchstart', e => { clearTimeout(hold); if (e.points.length === 1) hold = window.setTimeout(() => tap(e.point, e.lngLat, true), 550); }); for (const k of ['touchmove', 'touchend', 'touchcancel', 'movestart'] as const) map.on(k, () => { if (!camera) clearTimeout(hold); }); const touch = (v: boolean) => () => { (map as any).__touching = v; unpin(); }; for (const k of ['zoomstart', 'rotatestart', 'pitchstart'] as const) map.on(k, (e: any) => { if (e.originalEvent) touch(true)(); }); for (const k of ['zoomend', 'rotateend', 'pitchend'] as const) map.on(k, (e: any) => { if (e.originalEvent || (map as any).__touching && !camera) touch(false)(); });
   home(); if (m) pick({ n: decodeURIComponent(m[3] || '') || 'مكان على الخريطة', x: +m[2], y: +m[1] });
   loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); loading.then(drawHaz).then(loadNear).then(sweep).catch(() => {});
   if (CAR) return initCar();
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
   setInterval(() => { if (!document.hidden) { if (!track) paint(); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);
-  if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track) toast('تتوفر نسخة أحدث', ['فتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
+  if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; const born = Date.now(); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track && Date.now() - born < 20000 && screen === 'home') return location.reload(); /* just opened: switch to the new version by itself */ if (had && !track) toast('تتوفر نسخة أحدث', ['فتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
 }
 boot();
