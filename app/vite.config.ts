@@ -1,0 +1,14 @@
+import { defineConfig, type Plugin } from 'vite';
+import { createReadStream, existsSync, statSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+/** dev/preview: serve map data with byte ranges, like the real host */
+const data = (): Plugin => { const mw = (s: any): void => { s.middlewares.use('/data', (q: any, r: any, next: any) => { const f = join('/home/user/site-data', decodeURIComponent(q.url.split('?')[0])); if (!existsSync(f) || !statSync(f).isFile()) { r.statusCode = 404; return r.end(); } const n = statSync(f).size, m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? ''); r.setHeader('Accept-Ranges', 'bytes'); if (m) { const a = +m[1], b = Math.min(n - 1, m[2] ? +m[2] : n - 1); r.statusCode = 206; r.setHeader('Content-Range', `bytes ${a}-${b}/${n}`); r.setHeader('Content-Length', b - a + 1); createReadStream(f, { start: a, end: b }).pipe(r); } else { r.setHeader('Content-Length', n); createReadStream(f).pipe(r); } }); }; return { name: 'data', configureServer: mw, configurePreviewServer: mw }; };
+/** offline shell: precache every built file; map data is handled by the app itself */
+const sw = (): Plugin => ({ name: 'sw', apply: 'build', closeBundle() { const d = 'dist', l: string[] = []; const walk = (p: string) => readdirSync(join(d, p), { withFileTypes: true }).forEach(e => e.isDirectory() ? (e.name === 'data' ? 0 : walk(p + e.name + '/')) : e.name !== 'sw.js' && !e.name.endsWith('.apk') && l.push(p + e.name)); walk(''); const h = createHash('sha1'); l.forEach(f => h.update(f).update(readFileSync(join(d, f))));
+  writeFileSync(join(d, 'sw.js'), `const C='shell-${h.digest('hex').slice(0, 10)}',F=${JSON.stringify(['./', ...l.map(f => './' + f)])};
+addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>skipWaiting())));
+addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('shell-')&&n!==C).map(n=>caches.delete(n)))).then(()=>clients.claim())));
+addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.includes('/data/'))return;e.respondWith(caches.open(C).then(async c=>(await c.match(e.request,{ignoreSearch:true}))||(e.request.mode==='navigate'&&await c.match('./'))||fetch(e.request)));});
+`); } });
+export default defineConfig({ base: './', build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 2000 }, worker: { format: 'es' }, plugins: [data(), sw()], server: { host: '127.0.0.1' }, preview: { host: '127.0.0.1' } });
