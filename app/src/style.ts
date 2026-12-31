@@ -11,7 +11,8 @@ const is = (...c: string[]): any => ['match', ['get', 'c'], c, true, false];
 const link: any = ['has', 'l'], not = (e: any): any => ['!', e], all = (...e: any[]): any => ['all', ...e];
 export const FONT = ['naskh'], BOLD = ['naskhb'];
 
-export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { three: boolean; lite: boolean; dark: boolean }): StyleSpecification {
+export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { three: boolean; lite: boolean; dark: boolean; data?: Record<string, any> }): StyleSpecification {
+  const geo = (n: string): any => ({ type: 'geojson', data: o.data?.[n] ?? { type: 'FeatureCollection', features: [] } });
   const road = (id: string, f: any, w: any, color: string, minzoom: number, casing?: [string, any]): LayerSpecification[] => {
     const base = { type: 'line' as const, source: 'v', 'source-layer': 'road', filter: all(f, not(['has', 'x']), not(['has', 't'])), minzoom, layout: { 'line-cap': 'round' as const, 'line-join': 'round' as const } };
     return [...(casing ? [{ ...base, id: id + '-c', paint: { 'line-color': casing[0], 'line-width': casing[1] } }] : []), { ...base, id, paint: { 'line-color': color, 'line-width': w } }] as any;
@@ -39,10 +40,11 @@ export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { thr
       b: { type: 'vector', tiles: ['dk://b/{z}/{x}/{y}'], minzoom: 14, maxzoom: 14 },
       dem: { type: 'raster-dem', tiles: ['dk://t/{z}/{x}/{y}'], encoding: 'terrarium', tileSize: 256, minzoom: 5, maxzoom: 9 },
       ...(o.three ? { dem3: { type: 'raster-dem', tiles: ['dk://t/{z}/{x}/{y}'], encoding: 'terrarium', tileSize: 256, minzoom: 5, maxzoom: 9 } as any } : {}),
-      traffic: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, lineMetrics: true },
-      haz: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      acc: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      traffic: geo('traffic'),
+      route: geo('route'),
+      near: geo('near'),
+      haz: geo('haz'),
+      acc: geo('acc'),
     },
     sky: { 'sky-color': p.sky, 'horizon-color': p.horizon, 'fog-color': p.fog, 'fog-ground-blend': .55, 'horizon-fog-blend': .7, 'sky-horizon-blend': .8, 'atmosphere-blend': 0 },
     light: { anchor: 'map', position: [1.4, sun.az, Math.max(12, 90 - sun.alt)], color: p.light, intensity: o.dark ? .35 : .45 },
@@ -63,8 +65,9 @@ export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { thr
       { id: 'alt-c', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'alt'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': o.dark ? '#0b1626' : '#6c8790', 'line-width': W(6, 5, 14, 9, 18, 18) } },
       { id: 'alt', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'alt'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': o.dark ? '#56718a' : '#b4cad1', 'line-width': W(6, 3, 14, 6, 18, 13) } },
       { id: 'route-c', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'main'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': o.dark ? '#02323b' : '#045a66', 'line-width': W(6, 6, 14, 12, 18, 26) } },
+      { id: 'near-c', type: 'line', source: 'near', filter: ['==', ['get', 'k'], 'main'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': o.dark ? '#02323b' : '#045a66', 'line-width': W(6, 6, 14, 12, 18, 26) } },
       { id: 'route', type: 'line', source: 'route', filter: ['match', ['get', 'k'], ['main', 'seg'], true, false], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'l'], 1, '#ffb020', 2, '#f2503b', 3, '#8f1230', '#12c2cc'], 'line-width': W(6, 4, 14, 8, 18, 20) } },
-      { id: 'route-done', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'done'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': o.dark ? '#33475c' : '#a9b8bd', 'line-width': W(6, 4, 14, 8, 18, 20) } },
+      { id: 'near', type: 'line', source: 'near', filter: ['match', ['get', 'k'], ['main', 'seg'], true, false], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'l'], 1, '#ffb020', 2, '#f2503b', 3, '#8f1230', '#12c2cc'], 'line-width': W(6, 4, 14, 8, 18, 20) } },
       { id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#12c2cc', 'fill-opacity': .14 } },
       o.three
         ? { id: 'bld', type: 'fill-extrusion', source: 'b', 'source-layer': 'b', minzoom: 14.6, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 0, p.bld, 14, p.bld, 60, p.roof], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.6, 0, 15.6, ['get', 'h']], 'fill-extrusion-opacity': .92, 'fill-extrusion-vertical-gradient': true } }
