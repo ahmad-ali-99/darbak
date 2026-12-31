@@ -2,6 +2,7 @@
 name: maps
 on:
   workflow_dispatch:
+  push: { branches: [main], paths: ['data/**', '.github/workflows/maps.yml'] }
   schedule: [{ cron: '23 1 24 * *' }]
 permissions: { contents: write, actions: write }
 concurrency: maps
@@ -16,6 +17,7 @@ jobs:
         with: { python-version: '3.13' }
       - run: |
           sudo mkdir -p /mnt/raw /mnt/out && sudo chown -R "$USER" /mnt/raw /mnt/out
+          sudo apt-get -qq install -y libsqlite3-dev zlib1g-dev >/dev/null
           pip -q install pyarrow shapely numpy scipy pillow pmtiles
           git clone -q --depth 1 https://github.com/felt/tippecanoe /tmp/t && make -s -C /tmp/t -j4 && sudo cp /tmp/t/tippecanoe /usr/local/bin/
       - name: Build
