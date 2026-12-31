@@ -22,7 +22,7 @@ jobs:
           curl -fsSL --retry 25 --retry-delay 60 --retry-all-errors -o /tmp/iraq.pbf https://download.geofabrik.de/asia/iraq-latest.osm.pbf
           python osm.py /tmp/iraq.pbf
           python roads.py /tmp/iraq.pbf
-          tar -C /tmp/raw -czf /tmp/osm.tgz osm_places.json osm_road.json iq_seg.parquet osm_date.txt
+          tar -C /tmp/raw -czf /tmp/osm.tgz osm_places.json osm_road.json osm_names.json iq_seg.parquet osm_date.txt
           gh release upload maps /tmp/osm.tgz --clobber
       - name: Rebuild the maps with it
         if: github.event_name != 'push'

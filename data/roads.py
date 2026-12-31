@@ -54,7 +54,7 @@ for w,good in zip(W,ok):
     elif ow in("-1","reverse"): one=-1
     elif ow is None and (rb or h=="motorway"): one=1
     fl=[k for k,c in(("is_under_construction",con),("is_link",link),("is_bridge",t.get("bridge") not in(None,"no")),("is_tunnel",t.get("tunnel") not in(None,"no","building_passage")),("is_roundabout",rb)) if c]
-    nm=t.get("name") or t.get("name:ar") or t.get("name:ku") or t.get("name:en"); cm=[(k[5:],v) for k,v in t.items() if k in("name:ar","name:en","name:ku","name:ckb")]
+    nm=t.get("name") or t.get("name:ar") or t.get("name:ku") or t.get("name:en"); cm=[(k[5:],v) for k,v in t.items() if k in("name:ar","name:en","name:ku","name:ckb")]; al=";".join(t[k] for k in("alt_name","old_name","loc_name","short_name","official_name") if k in t); cm+=[("alt",al)] if al else []
     ar=[]
     if one: ar.append(dict(access_type="denied",when=dict(heading="backward" if one>0 else "forward"),between=None))
     if acc=="no": ar.append(dict(access_type="denied",when=dict(mode=["motor_vehicle"]),between=None))

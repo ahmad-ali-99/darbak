@@ -89,7 +89,7 @@ function find(q: string, then: (s: Spot) => void = pick, hint = 'مكان، شا
     const n = ++ask, v = i.value.trim(), at = me ?? { x: map.getCenter().lng, y: map.getCenter().lat };
     if (!v) { const o = [...S.saved, ...S.recent]; l.innerHTML = o.length ? o.map((s, k) => row({ ic: k < S.saved.length ? 'star' : 'clock', t: s.n, s: s.sub || (s.c ? CAT[s.c] : ''), a: 'old', i: k, c: '#5f7080' })).join('') : '<p style="padding:16px 6px">اكتب اسم مكان، أو جرّب: «مقهى قرب المنصور»</p>'; return; }
     hits = await call('search', v, { x: at.x, y: at.y }); if (n !== ask || !l.isConnected) return;
-    l.innerHTML = hits.map((r, k) => { const c = cats[r.c]; return row({ ic: c, c: CATC[c], t: r.n, s: [CAT[c], r.near ? 'قرب ' + r.near : '', index.regions.find(g => g.i === r.g)?.ar].filter(Boolean).join(' · '), d: kmt(r.d!), a: 'hit', i: k }); }).join('') || `<p style="padding:16px 6px">لم نجد «${h(v)}». جرّب اسم المنطقة أو أقرب معلم، أو اضغط مطولاً على الخريطة لتحديد المكان.</p>`;
+    l.innerHTML = hits.map((r, k) => { const c = cats[r.c]; return row({ ic: c, c: CATC[c], t: r.n, s: [CAT[c], r.near ? 'قرب ' + r.near : '', r.in ?? '', index.regions.find(g => g.i === r.g)?.ar].filter((v, i, l) => l.indexOf(v) === i).filter(Boolean).join(' · '), d: kmt(r.d!), a: 'hit', i: k }); }).join('') || `<p style="padding:16px 6px">لم نجد «${h(v)}». جرّب اسم المنطقة أو أقرب معلم، أو اضغط مطولاً على الخريطة لتحديد المكان.</p>`;
   };
   let t = 0; i.oninput = () => { clearTimeout(t); t = window.setTimeout(run, 90); }; run(); loading.then(run);
 }

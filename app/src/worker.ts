@@ -5,11 +5,12 @@ const ready = WebAssembly.instantiateStreaming(fetch(wasmUrl), {}).catch(async (
 const out = (n: number) => new TextDecoder().decode(new Uint8Array(mem.buffer, X.out_ptr(), n).slice());
 
 export interface Hazard { k: string; x: number; y: number; s: number }
-export interface Hit { hrs?: string; off?: number; c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string }
-interface Row extends Hit { k: string; t: string[]; a: number }
+export interface Hit { hrs?: string; in?: string; off?: number; c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string }
+interface Row extends Hit { k: string; t: string[]; a: number; p: Par; /** own name without filler words */ h: string[] }
+interface Par { show: string; k: string }
 const rows: Row[] = [], have = new Set<number>(); let cats: string[] = [];
 const MAP: Record<string, string> = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ی': 'ي', 'ێ': 'ي', 'ې': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ۆ': 'و', 'ۇ': 'و', 'ة': 'ه', 'ە': 'ه', 'ہ': 'ه', 'ھ': 'ه', 'گ': 'ك', 'ک': 'ك', 'چ': 'ج', 'پ': 'ب', 'ڤ': 'ف', 'ژ': 'ز', 'ڕ': 'ر', 'ڵ': 'ل' };
-export const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640\u0300-\u036f\u200c-\u200f]/g, '').replace(/[أإآٱىیێېئؤۆۇةەہھگکچپڤژڕڵ]/g, c => MAP[c]).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640\u0300-\u036f\u200c-\u200f]/g, '').replace(/[أإآٱىیێېئؤۆۇةەہھگکچپڤژڕڵ]/g, c => MAP[c]).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(\p{L})(?=\d)|(\d)(?=\p{L})/gu, '$1$2 ').trim();
 const toks = (s: string) => norm(s).split(' ').filter(Boolean).map(t => t.length > 4 && t.startsWith('ال') ? t.slice(2) : t);
 const WORDS: Record<string, string> = { food: 'مطعم مطاعم اكل كباب مسكوف restaurant', cafe: 'كافيه كوفي مقهى كهوة قهوة كافي چاي cafe coffee', fuel: 'بانزينخانة بنزينخانة بانزين بنزين وقود بنزينخانه fuel', pharmacy: 'صيدلية صيدليات دوا pharmacy', hospital: 'مستشفى مستشفيات خستخانة hospital', clinic: 'عيادة عيادات دكتور طبيب مختبر clinic', bank: 'مصرف بنك صراف صرافة bank atm', mosque: 'جامع مسجد حسينية جوامع mosque', church: 'كنيسة church', mall: 'مول مولات mall', market: 'سوبرماركت ماركت اسواق بقالة market', shop: 'محل محلات shop', hotel: 'فندق فنادق اوتيل hotel', school: 'مدرسة مدارس school', university: 'جامعة كلية university', park: 'متنزه حديقة پارك park', police: 'شرطة مركز شرطة police', car: 'فيتر ميكانيكي پنچرچي تصليح سيارات كراج غسل mechanic', bakery: 'فرن مخبز صمون حلويات bakery', gov: 'دائرة دوائر حكومي', sport: 'جم نادي قاعة رياضية ملعب gym', airport: 'مطار airport', parking: 'موقف باركنك parking', tourism: 'سياحة اثار متحف', transport: 'گراج نقليات' };
 const catOf = new Map<string, string>(); for (const [c, w] of Object.entries(WORDS)) for (const t of w.split(' ')) { catOf.set(norm(t), c); const q = toks(t)[0]; if (q) catOf.set(q, c); }
@@ -18,9 +19,11 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot((bx 
 
 function addRows(g: number, buf: ArrayBuffer) {
   if (have.has(g)) return; have.add(g);
+  let par: Par[] = []; const none: Par = { show: '', k: '' };
   for (const l of new TextDecoder().decode(buf).split('\n')) {
+    if (l[0] === '#') { par = l.slice(1).split('\t').map(v => { const [show, k] = v.split('|'); return k === undefined ? none : { show, k: ' ' + [...new Set(toks(k))].join(' ') }; }); continue; }
     const a = l.split('\t'); if (a.length < 5) continue; const ar = toks(a[4]), t = [...ar, ...toks(a[5] ?? '')];
-    rows.push({ c: +a[0], r: +a[1], x: +a[2] / 1e5, y: +a[3] / 1e5, n: a[4], en: a[5] ?? '', ph: a[6] ?? '', hrs: a[7] || undefined, g, k: ' ' + t.join(' '), t, a: ar.length });
+    rows.push({ c: +a[0], r: +a[1], x: +a[2] / 1e5, y: +a[3] / 1e5, n: a[4], en: a[5] ?? '', ph: a[6] ?? '', hrs: a[7] || undefined, g, k: ' ' + t.join(' '), t, a: ar.length, h: +a[0] === areaCat ? ar.filter(x => !SOFT.has(x)) : [], p: par[+a[8]] ?? none });
   }
 }
 function lev1(a: string, b: string) { // within one edit
@@ -29,25 +32,33 @@ function lev1(a: string, b: string) { // within one edit
   return e + (a.length - i) + (b.length - j) <= 1;
 }
 type Pt = { x: number; y: number };
+// words people add or leave out freely: never a reason to hide a result
+const SOFT = new Set(['حي', 'منطقه', 'مدينه', 'شارع', 'محله', 'قضاء', 'ناحيه', 'محافظه', 'بغداد', 'العراق', 'عراق', 'في', 'ب', 'مال', 'مجمع', 'طريق', 'تقاطع', 'ساحه', 'قريه', 'street', 'the', 'al']);
+let areaCat = -1, streetCat = -1;
+const word = (k: string, t: string) => { // 10 whole word, 6 start of a word, 0 no. Numbers only match whole: 14 is not 140
+  for (let i = k.indexOf(' ' + t); i >= 0; i = k.indexOf(' ' + t, i + 1)) { const e = k[i + 1 + t.length]; if (e === undefined || e === ' ') return 10; if (!/\d$/.test(t)) return 6; } return 0; };
 function find(q: string, at: Pt, limit: number, radius = Infinity, cat?: number): Hit[] {
-  const T = toks(q); if (!T.length && cat === undefined) return []; const res: [number, Row][] = [];
-  const pass = (fuzzy: boolean) => { for (const r of rows) {
+  const T = toks(q); if (!T.length && cat === undefined) return []; const res: [number, Row][] = [], hard = T.filter(t => !SOFT.has(t)).length, street = T.some(t => /^(شارع|زقاق|طريق|جسر|نفق|street|road)$/.test(t));
+  const pass = (level: 0 | 1 | 2) => { for (const r of rows) { // 0 exact words, 1 one spelling mistake each, 2 one word may be missing
     if (cat !== undefined && r.c !== cat) continue;
-    let s = 0, ok = true;
+    let s = 0, own = 0, miss = 0;
     for (const t of T) {
-      const i = r.k.indexOf(' ' + t);
-      if (i >= 0) { const e = r.k[i + 1 + t.length]; s += e === undefined || e === ' ' ? 10 : 6; }
-      else if (t.length > 2 && r.k.includes(t)) s += 2;
-      else if (fuzzy && t.length > 3 && r.t.some(w => lev1(t, w) || (w.length > t.length && lev1(t, w.slice(0, t.length))))) s += 2;
-      else { ok = false; break; }
+      const w = word(r.k, t), soft = SOFT.has(t); if (w) { s += w; if (!soft || !hard) own++; continue; }
+      if (r.p.k && word(r.p.k, t)) { s += soft ? 4 : 5; continue; }
+      if (t.length > 2 && !/^\d+$/.test(t) && r.k.includes(t)) { s += 2; own++; continue; }
+      if (soft && hard) { s -= 1; continue; }
+      if (level && t.length > 3 && !/^\d+$/.test(t) && r.t.some(x => lev1(t, x) || (x.length > t.length && lev1(t, x.slice(0, t.length))))) { s += 2; own++; continue; }
+      if (level < 2 || ++miss > 1) { miss = 9; break; } s -= 4;
     }
-    if (!ok) continue; const d = dist(at.x, at.y, r.x, r.y); if (d > radius) continue;
-    if (T.length) { s = s / T.length * 1.6 - Math.min(6, Math.max(0, Math.min(r.a, r.t.length - r.a || 99) - T.length) * .9) + r.r * 1.1 - Math.log2(1 + d / 1500) * 1.5; } else s = -d;
+    if (miss > 1 || (T.length && !own) || (level === 2 && own < 1)) continue; const d = dist(at.x, at.y, r.x, r.y); if (d > radius) continue;
+    // the whole name of a town or district was typed: that is what people mean, near or far
+    const place = !street && r.c === areaCat && T.length > 0 && !miss && own > 0 && r.h.length > 0 && r.h.every(x => T.includes(x));
+    if (T.length) s = s / T.length * 1.6 - Math.min(6, Math.max(0, Math.min(r.a, r.t.length - r.a || 99) - own) * .9) + r.r * 1.1 - Math.log2(1 + d / 1500) * (place ? .55 : 1.5) + (place ? 6 : street && r.c === streetCat ? 7 : 0); else s = -d;
     res.push([s, r]);
   } };
-  pass(false); if (!res.length && T.length) pass(true);
+  pass(0); if (!res.length && T.length) pass(1); if (!res.length && T.length > 1) pass(2);
   res.sort((a, b) => b[0] - a[0]); const o: Hit[] = [];
-  for (const [, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, d: dist(at.x, at.y, r.x, r.y) }); if (o.length >= limit) break; }
+  for (const [, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, in: r.p.show && r.p.show !== r.n ? r.p.show : undefined, d: dist(at.x, at.y, r.x, r.y) }); if (o.length >= limit) break; }
   return o;
 }
 const NEAR = /^(.*?)(?:^|\s)(يم|بالقرب من|قرب|قريبة من|قريب من|بجوار|أمام|امام|قبالة|وراء|قريب|بجانب|جنب|جوار|مقابل|كبال|گبال|بصف|ورا|خلف)\s+(.+)$/;
@@ -71,7 +82,7 @@ function around(at: Pt) {
   let a: Row | undefined, ad = 6000, l: Row | undefined, ls = -Infinity, town: Row | undefined, td = 40000; const area = cats.indexOf('area'), street = cats.indexOf('street');
   for (const r of rows) {
     if (Math.abs(r.y - at.y) > .4) continue; const d = dist(at.x, at.y, r.x, r.y);
-    if (r.c === area) { if (d < ad && r.r <= 5) { ad = d; a = r; } if (r.r === 6 && d < td) { td = d; town = r; } }
+    if (r.c === area) { if (d < ad && r.r <= 6) { ad = d; a = r; } if ((r.r === 7 || r.r === 9) && d < td) { td = d; town = r; } }
     else if (r.c !== street && d > 30 && d < 450 && r.r >= 2) { const s = r.r * 90 - d - (/[\u0600-\u06ff]/.test(r.n) ? 0 : 200); if (s > ls) { ls = s; l = r; } }
   }
   return { area: a?.n, mark: l?.n, md: l && dist(at.x, at.y, l.x, l.y), town: town?.n };
@@ -92,7 +103,7 @@ function onLine<T extends Pt>(line: [number, number][], things: T[], width: numb
 }
 const HK = ['camera', 'bump']; const hazard: { k: string; x: number; y: number }[] = [], hz = new Set<number>();
 const api: Record<string, (...a: any[]) => any> = {
-  cats: (c: string[]) => { cats = c; },
+  cats: (c: string[]) => { cats = c; areaCat = c.indexOf('area'); streetCat = c.indexOf('street'); },
   graph: (i: number, b: ArrayBuffer) => { const p = X.alloc(b.byteLength); new Uint8Array(mem.buffer, p, b.byteLength).set(new Uint8Array(b)); if (X.load(i, p, b.byteLength)) throw new Error('graph'); },
   rows: addRows, search, around, avoid: (b: number) => X.avoid(b),
   hazards: (g: number, b: ArrayBuffer) => { if (hz.has(g)) return; hz.add(g); for (const [k, x, y] of JSON.parse(new TextDecoder().decode(b))) hazard.push({ k: HK[k], x: x / 1e5, y: y / 1e5 }); },

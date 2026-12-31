@@ -2,7 +2,7 @@
 import pyarrow.parquet as pq, numpy as np, shapely, gzip, json, os, re, collections, sys
 from common import *
 os.makedirs(OUT+"/search",exist_ok=True); os.makedirs(OUT+"/gj",exist_ok=True)
-CATS="other food cafe shop mall market pharmacy hospital clinic mosque church school university hotel fuel bank gov police park sport car office beauty tourism airport transport parking nature entertainment bakery area street".split()
+CATS="other food cafe shop mall market pharmacy hospital clinic mosque church school university hotel fuel bank gov police park sport car office beauty tourism airport transport parking nature entertainment bakery area street building".split()
 RULES=[("fuel","gas_station|fuel|petrol|charging_station"),("pharmacy","pharmacy"),("hospital","^hospital|_hospital|emergency_room"),("clinic","clinic|doctor|dental|health|medical|surgery|laborator|diagnostic|outpatient|care_facility|womens_care|vision|physical_therapy"),
 ("mosque","muslim|mosque"),("church","christian|church"),("bakery","bakery|dessert|sweet|ice_cream|patisserie"),("cafe","cafe|coffee|tea_room|hookah"),("food","restaurant|eatery|food_court|diner|pizz|burger|bar$|food_stand|grill|kebab"),
 ("mall","shopping_mall|department_store|warehouse_club"),("market","grocery|supermarket|market|food_and_beverage_store|convenience"),("bank","bank|atm|money|currency|financial"),("university","university|college"),("school","school|education|learning|tutoring|library|kindergarten"),
@@ -100,7 +100,33 @@ for r in d:
     if r["subtype"] not in RANK or not r["names"]: continue
     cm=dict(r["names"]["common"] or []); nm=pretty(cm.get("ar") or r["names"]["primary"])
     x,y=shapely.get_coordinates(shapely.from_wkb(r["geometry"]))[0]
-    A.append([nm,cm.get("en") or "",r["subtype"],x,y,r.get("population") or 0,r.get("class") or "",(r.get("cartography") or {}).get("prominence") or 0])
+    A.append([nm,"; ".join(v for v in {cm.get("en"),r["names"]["primary"],*[q["value"] for q in r["names"]["rules"] or []]} if v and v!=nm),r["subtype"],x,y,r.get("population") or 0,r.get("class") or "",(r.get("cartography") or {}).get("prominence") or 0])
+# ---- every other named area: sectors, housing compounds, old quarter names, industrial zones, named buildings
+B=[]; seenA=collections.defaultdict(list)
+def addA(nm,alt,sub,x,y):
+    nm=pretty(nm); n=norm(nm); 
+    if len(nm)<2 or len(nm)>90 or SECURITY.search(nm): return
+    for q in seenA[n]:
+        if np.hypot((q[3]-x)*cosl,q[4]-y)*111195<(900 if sub!="building" else 150):
+            if alt and alt not in q[1]: q[1]=(q[1]+"; "+alt).strip("; ")
+            return
+    e=[nm,alt,sub,x,y,0,"",0]; seenA[n].append(e); (B if sub=="building" else A).append(e)
+for a in A: seenA[norm(a[0])].append(a)
+PL=dict(city="locality",town="locality",village="locality",hamlet="locality",isolated_dwelling="locality",suburb="macrohood",quarter="neighborhood",neighbourhood="neighborhood",city_block="microhood",square="microhood",locality="microhood",farm="microhood",island="microhood",plot="microhood",allotments="microhood")
+for x,y,kind,val,nm,alts in loadj("osm_names.json"):
+    alt="; ".join(dict.fromkeys(a for v in alts for a in v.split(";")))
+    if kind=="place":
+        if val in PL: addA(nm,alt,PL[val],x,y)
+    elif kind in("landuse","residential","natural"):
+        if val not in("grass","forest","basin","reservoir","tree","tree_row"): addA(nm,alt,"microhood",x,y)
+    elif kind in("building","man_made","railway"): addA(nm,alt,"building",x,y)
+    elif kind=="junction": addA(nm,alt,"microhood",x,y)
+def named(f,cls,sub):
+    t=pq.read_table(f"{RAW}/{f}.parquet",columns=["class","subtype","names","geometry"]); k=[i for i,(n,c) in enumerate(zip(t["names"].to_pylist(),t["class"].to_pylist())) if n and n["primary"] and (cls is None or c in cls) and c!="military"]; t=t.take(k); g=shapely.point_on_surface(shapely.make_valid(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False)))); ok=shapely.intersects(IRAQ,g); xy=shapely.get_coordinates(g)
+    for i,n in enumerate(t["names"].to_pylist()):
+        if ok[i]: cm=dict(n["common"] or []); nm=cm.get("ar") or n["primary"]; addA(nm,"; ".join(v for v in {cm.get("en"),n["primary"]} if v and v!=nm),sub,xy[i][0],xy[i][1])
+named("land_use",{"residential","commercial","retail","industrial","construction","brownfield","garages","religious"},"microhood"); named("building",None,"building")
+ph={(norm(p[0]),round(p[3],3),round(p[4],3)) for p in P}; B=[b for b in B if not any((norm(b[0]),round(b[3]+i/1000,3),round(b[4]+j/1000,3)) in ph for i in(-1,0,1) for j in(-1,0,1))]; print("areas",len(A),"named buildings not already places",len(B))
 print("areas",collections.Counter((a[2],a[6]) for a in A))
 ax=np.array([a[3] for a in A]); ay=np.array([a[4] for a in A]); areg=region_of(ax,ay)
 # streets: one entry per name per ~4km cluster
@@ -108,23 +134,44 @@ s=pq.read_table(RAW+"/iq_seg.parquet",columns=["names","class","geometry"]); g=s
 S=collections.defaultdict(list); w=dict(motorway=5,trunk=4,primary=4,secondary=3,tertiary=2)
 for i,(n,c) in enumerate(zip(s["names"].to_pylist(),s["class"].to_pylist())):
     if n and n["primary"]:
-        cm=dict(n["common"] or []); S[pretty(cm.get("ar") or n["primary"]),round(cen[i,0]/.05),round(cen[i,1]/.05)].append((ln[i],i,w.get(c,1),cm.get("en") or ""))
+        cm=dict(n["common"] or []); nm=pretty(cm.get("ar") or n["primary"]); S[nm,round(cen[i,0]/.05),round(cen[i,1]/.05)].append((ln[i],i,w.get(c,1),"; ".join(v for v in dict.fromkeys([cm.get("en"),cm.get("alt"),n["primary"]]) if v and v!=nm)))
 ST=[]
 for (n,_,_),l in S.items():
-    L=sum(a[0] for a in l); b=max(l); ST.append([n,b[3],cen[b[1]][0],cen[b[1]][1],max(a[2] for a in l),L])
+    L=sum(a[0] for a in l); b=max(l); ST.append([n,"; ".join(dict.fromkeys(v for a in l for v in a[3].split("; ") if v))[:160],cen[b[1]][0],cen[b[1]][1],max(a[2] for a in l),L])
 sreg=region_of(np.array([a[2] for a in ST]),np.array([a[3] for a in ST])); print("streets",len(ST))
+# ---- which district is each thing in: shown under the name and searchable ("pharmacy karrada", "sector 14 sadr city")
+da=pq.read_table(RAW+"/division_area.parquet",filters=[("country","=","IQ")]).select(["subtype","class","names","geometry"]).to_pylist(); da=[q for q in da if q["subtype"] in("county","localadmin","locality","macrohood","neighborhood","microhood") and q["names"]]
+dg=shapely.make_valid(shapely.from_wkb([q["geometry"] for q in da])); tree=shapely.STRtree(dg); LV=dict(county=0,localadmin=1,locality=2,macrohood=3,neighborhood=4,microhood=5)
+AKA=[(re.compile("الصدر"),"مدينة الصدر الثورة المدينة"),(re.compile("الكاظمي"),"الكاظمية"),(re.compile("الاعظمي|الأعظمي"),"الاعظمية"),(re.compile("الموصل"),"الموصل نينوى"),(re.compile("السيدية"),"السيدية")]
+PAR=[""]; pid={"":0}
+CAP={"IQ-BG":"بغداد","IQ-BA":"البصرة","IQ-NI":"نينوى الموصل","IQ-AR":"اربيل هولير","IQ-SU":"السليمانية","IQ-DA":"دهوك","IQ-KI":"كركوك","IQ-AN":"الانبار الرمادي","IQ-SD":"صلاح الدين تكريت","IQ-DI":"ديالى بعقوبة","IQ-BB":"بابل الحلة","IQ-KA":"كربلاء","IQ-NA":"النجف","IQ-QA":"القادسية الديوانية","IQ-WA":"واسط الكوت","IQ-DQ":"ذي قار الناصرية","IQ-MA":"ميسان العمارة","IQ-MU":"المثنى السماوة","IQ-HA":"حلبجة"}
+def parents(xs,ys):
+    rg=region_of(xs,ys)
+    a,b=tree.query(shapely.points(xs,ys),predicate="within"); by=collections.defaultdict(list)
+    for i,j in zip(a,b): by[i].append(j)
+    o=np.zeros(len(xs),np.int32)
+    for i in range(len(xs)):
+        js=by.get(i,[]); js.sort(key=lambda j:LV[da[j]["subtype"]]); ns=[pretty(dict(da[j]["names"]["common"] or []).get("ar") or da[j]["names"]["primary"]) for j in js]; good=[n for n in ns if not n.startswith("محلة")] or ns
+        big=next((n for j,n in zip(js,ns) if da[j]["subtype"]=="macrohood" and not n.startswith("محلة")),None); show=big or next((n for n in reversed(good) if not re.match("قضاء|ناحية",n)),good[-1] if good else ""); k=" ".join(dict.fromkeys(ns)); k+=" "+" ".join(v for p,v in AKA if p.search(k))+" "+CAP[REGIONS[rg[i]]]; key=show+"|"+k
+        if key not in pid: pid[key]=len(PAR); PAR.append(key)
+        o[i]=pid[key]
+    return o
+apar=parents(ax,ay); spar=parents(np.array([a[2] for a in ST]),np.array([a[3] for a in ST])); ppar=parents(px,py); bx=np.array([b[3] for b in B]); by_=np.array([b[4] for b in B]); breg=region_of(bx,by_); bpar=parents(bx,by_); print("districts",len(PAR))
 cl=lambda t:re.sub(r"[\t\n\r]+"," ",t or "").strip()
 tot=0
 for ri,rc in enumerate(REGIONS[1:],1):
     L=[]
     for k in np.flatnonzero(areg==ri):
-        a=A[k]; L.append((RANK[a[2]]+3,"area",a[0],a[1],a[3],a[4],"",""))
+        a=A[k]; L.append(({"city":9,"town":7,"village":5,"hamlet":4}.get(a[6],RANK[a[2]]+3),"area",a[0],a[1],a[3],a[4],"","",apar[k]))
     for k in np.flatnonzero(sreg==ri):
-        a=ST[k]; L.append((a[4],"street",a[0],a[1],a[2],a[3],"",""))
+        a=ST[k]; L.append((a[4],"street",a[0],a[1],a[2],a[3],"","",spar[k]))
     for k in np.flatnonzero(preg==ri):
-        p=P[k]; L.append((imp.get(p[2],1)+(1 if p[5]>.8 else 0),p[2],p[0],p[1],p[3],p[4],p[6],p[7]))
+        p=P[k]; L.append((imp.get(p[2],1)+(1 if p[5]>.8 else 0),p[2],p[0],p[1],p[3],p[4],p[6],p[7],ppar[k]))
+    for k in np.flatnonzero(breg==ri):
+        b=B[k]; L.append((2,"building",b[0],b[1],b[3],b[4],"","",bpar[k]))
     L.sort(key=lambda r:(r[1],r[4],r[5])); 
-    out="\n".join("\t".join([str(CATS.index(r[1])),str(r[0]),str(round(r[4]*1e5)),str(round(r[5]*1e5)),cl(r[2]),cl(r[3]),cl(r[6]),cl(r[7])]).rstrip("\t") for r in L)
+    used=sorted({r[8] for r in L}); num={v:i for i,v in enumerate(used)}
+    out="#"+"\t".join(cl(PAR[v]) for v in used)+"\n"+"\n".join("\t".join([str(CATS.index(r[1])),str(r[0]),str(round(r[4]*1e5)),str(round(r[5]*1e5)),cl(r[2]),cl(r[3]),cl(r[6]),cl(r[7]),str(num[r[8]])]) for r in L)
     z=gzip.compress(out.encode(),9); open(f"{OUT}/search/{rc}.tsv","wb").write(z); tot+=len(z)
 print("search MB",tot/1e6)
 # cameras and speed bumps
@@ -140,5 +187,5 @@ with open(OUT+"/gj/label.json","w") as f:
     for a in A:
         kind={"region":"region","county":"county","locality":"city" if a[6]=="city" else "town" if a[6]=="town" else "village"}.get(a[2],"hood")
         if a[2]=="localadmin": continue
-        mz={"region":4,"city":4,"county":7,"town":7,"village":10,"hood":11}[kind]
+        mz={"region":4,"city":4,"county":7,"town":7,"village":10,"hood":13 if a[2]=="microhood" else 11}[kind]
         f.write(feat(a[3],a[4],{"n":a[0],"k":kind,"p":a[5]},mz)+"\n")

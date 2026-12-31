@@ -2,6 +2,8 @@
 usage: osm.py iraq-latest.osm.pbf"""
 import json, sys, collections, osmium
 from common import RAW
+NAMED=("place","landuse","building","junction","man_made","residential","natural","waterway","bridge","railway")
+ALT=("alt_name","old_name","loc_name","short_name","name:en","official_name","alt_name:ar","old_name:ar","name:ku","name:ckb","int_name")
 KEYS=("amenity","shop","tourism","historic","leisure","office","healthcare","aeroway")
 KEEP=("name","name:ar","name:en","official_name","religion","phone","contact:phone","opening_hours","brand","brand:ar","operator","operator:ar","access","traffic_calming","highway")+KEYS
 AM=set("fuel charging_station car_wash parking place_of_worship pharmacy hospital clinic doctors dentist bank atm bureau_de_change police fire_station post_office townhall courthouse restaurant fast_food cafe ice_cream marketplace cinema theatre community_centre school university college kindergarten library bus_station".split())
@@ -14,8 +16,8 @@ def wanted(t):
     for k,v in VAL.items():
         if t.get(k) in v: return named or k=="tourism" and t[k]!="viewpoint"
     return named and ("historic" in t or "healthcare" in t)
-places=[]; road=[]
-for o in osmium.FileProcessor(sys.argv[1]).with_locations().with_areas(osmium.filter.KeyFilter(*KEYS)).with_filter(osmium.filter.KeyFilter(*KEYS,"traffic_calming","highway")):
+places=[]; road=[]; names=[]
+for o in osmium.FileProcessor(sys.argv[1]).with_locations().with_areas(osmium.filter.KeyFilter(*KEYS,*NAMED)).with_filter(osmium.filter.KeyFilter(*KEYS,*NAMED,"traffic_calming","highway")):
     if o.is_node(): x,y=o.lon,o.lat
     elif o.is_area():
         X=[];Y=[]
@@ -25,8 +27,11 @@ for o in osmium.FileProcessor(sys.argv[1]).with_locations().with_areas(osmium.fi
         x,y=(min(X)+max(X))/2,(min(Y)+max(Y))/2
     else: continue
     t={k:o.tags[k] for k in KEEP if k in o.tags}
+    kind=next((k for k in NAMED if k in o.tags),None); nm=o.tags.get("name:ar") or o.tags.get("name")
+    if nm and kind and o.tags.get("landuse")!="military" and "military" not in o.tags: names.append([round(x,6),round(y,6),kind,o.tags[kind],nm,[o.tags[k] for k in ALT if k in o.tags and o.tags[k]!=nm]+([o.tags["name"]] if o.tags.get("name") not in(None,nm) else [])])
     if wanted(t): places.append([round(x,6),round(y,6),t])
     elif o.is_node() and (t.get("highway")=="speed_camera" or "traffic_calming" in t): road.append([round(x,6),round(y,6),t])
 print("osm places",len(places),collections.Counter(t.get("amenity") for *_,t in places).most_common(12)); print("hazards",len(road))
 if len(sys.argv)<3: assert len(places)>5000
-for k,v in(("places",places),("road",road)): json.dump(v,open(f"{RAW}/osm_{k}.json","w"),ensure_ascii=False)
+print("named features",len(names),collections.Counter(n[2] for n in names).most_common(12))
+for k,v in(("places",places),("road",road),("names",names)): json.dump(v,open(f"{RAW}/osm_{k}.json","w"),ensure_ascii=False)
