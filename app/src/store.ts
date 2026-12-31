@@ -1,0 +1,10 @@
+import type { Mode } from './sun';
+export interface Spot { n: string; x: number; y: number; c?: string; sub?: string; ph?: string }
+interface S { home?: Spot; work?: Spot; saved: Spot[]; recent: Spot[]; mode: Mode; three: boolean; lite: boolean | null; voice: boolean; share: boolean | null; traffic: boolean; view?: [number, number, number]; edits: any[] }
+const D: S = { saved: [], recent: [], mode: 'auto', three: true, lite: null, voice: true, share: null, traffic: true, edits: [] };
+export const S: S = { ...D, ...JSON.parse(localStorage.getItem('darbak') ?? '{}') };
+export const save = () => { try { localStorage.setItem('darbak', JSON.stringify(S)); } catch { /* private mode */ } };
+export const same = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
+export function visited(s: Spot) { S.recent = [s, ...S.recent.filter(r => !same(r, s))].slice(0, 12); save(); }
+/** weak phones get flat buildings and no relief shading */
+export const lite = () => S.lite ?? (((navigator as any).deviceMemory ?? 4) <= 2 || (navigator.hardwareConcurrency ?? 4) <= 3);
