@@ -72,6 +72,8 @@ outlines("building","class",dict(mosque="mosque",hospital="hospital",school="sch
 outlines("land_use","class",dict(school="school",university="university",college="university",hospital="hospital",clinic="clinic",stadium="sport",park="park",cemetery="tourism",theme_park="entertainment"))
 outlines("infrastructure","class",dict(parking="parking",atm="bank",bus_station="transport",charging_station="fuel",international_airport="airport",regional_airport="airport",airport="airport"),named=False)
 norm=lambda s:re.sub(r"[^\w]+","",re.sub("[أإآ]","ا",s).replace("ة","ه").replace("ى","ي"))
+SECURITY=re.compile(r"مكافح[ةه] ال[اإ]رهاب|استخبارات|مخابرات|ال[أا]من الوطني|جهاز ال[أا]من|عمليات (بغداد|البصرة|نينوى|الأنبار|الانبار)|معسكر|ثكن[ةه]|مفارز|كلاب بوليسي|لواء \d|فوج |الحشد الشعبي|قاعد[ةه] (عسكري|جوي)|وزار[ةه] الدفاع|counter.?terror|intelligence (agency|service)|military|army base",re.I)
+n0=len(O)+len(P); O=[p for p in O if not SECURITY.search(p[0]+" "+p[1])]; P=[p for p in P if not SECURITY.search(p[0]+" "+p[1])]; print("security sites left out",n0-len(O)-len(P))
 gen=set(GENERIC.values()); near=collections.defaultdict(list); allp=[]
 cosl=np.cos(np.radians(33.3))
 def dup(p,rad):
