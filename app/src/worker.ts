@@ -12,6 +12,7 @@ export const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\
 const toks = (s: string) => norm(s).split(' ').filter(Boolean).map(t => t.length > 4 && t.startsWith('ال') ? t.slice(2) : t);
 const WORDS: Record<string, string> = { food: 'مطعم مطاعم اكل كباب مسكوف restaurant', cafe: 'كافيه كوفي مقهى كهوة قهوة كافي چاي cafe coffee', fuel: 'بانزينخانة بنزينخانة بانزين بنزين وقود بنزينخانه fuel', pharmacy: 'صيدلية صيدليات دوا pharmacy', hospital: 'مستشفى مستشفيات خستخانة hospital', clinic: 'عيادة عيادات دكتور طبيب مختبر clinic', bank: 'مصرف بنك صراف صرافة bank atm', mosque: 'جامع مسجد حسينية جوامع mosque', church: 'كنيسة church', mall: 'مول مولات mall', market: 'سوبرماركت ماركت اسواق بقالة market', shop: 'محل محلات shop', hotel: 'فندق فنادق اوتيل hotel', school: 'مدرسة مدارس school', university: 'جامعة كلية university', park: 'متنزه حديقة پارك park', police: 'شرطة مركز شرطة police', car: 'فيتر ميكانيكي پنچرچي تصليح سيارات كراج غسل mechanic', bakery: 'فرن مخبز صمون حلويات bakery', gov: 'دائرة دوائر حكومي', sport: 'جم نادي قاعة رياضية ملعب gym', airport: 'مطار airport', parking: 'موقف باركنك parking', tourism: 'سياحة اثار متحف', transport: 'گراج نقليات' };
 const catOf = new Map<string, string>(); for (const [c, w] of Object.entries(WORDS)) for (const t of w.split(' ')) { catOf.set(norm(t), c); const q = toks(t)[0]; if (q) catOf.set(q, c); }
+for (const [p, c] of [['محطة وقود', 'fuel'], ['محطات وقود', 'fuel'], ['مركز تجاري', 'mall'], ['موقف سيارات', 'parking'], ['خدمات سيارات', 'car'], ['دائرة حكومية', 'gov'], ['سوق', 'market'], ['متجر', 'shop']]) { catOf.set(norm(p), c); catOf.set(toks(p).join(' '), c); }
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot((bx - ax) * Math.cos((ay + by) / 2 * Math.PI / 180), by - ay) * 111195;
 
 function addRows(g: number, buf: ArrayBuffer) {
@@ -48,7 +49,7 @@ function find(q: string, at: Pt, limit: number, radius = Infinity, cat?: number)
   for (const [, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, g: r.g, d: dist(at.x, at.y, r.x, r.y) }); if (o.length >= limit) break; }
   return o;
 }
-const NEAR = /^(.*?)(?:^|\s)(يم|قرب|قريب من|قريب|بجانب|جنب|جوار|مقابل|كبال|گبال|بصف|ورا|خلف)\s+(.+)$/;
+const NEAR = /^(.*?)(?:^|\s)(يم|بالقرب من|قرب|قريبة من|قريب من|بجوار|أمام|امام|قبالة|وراء|قريب|بجانب|جنب|جوار|مقابل|كبال|گبال|بصف|ورا|خلف)\s+(.+)$/;
 const FIRST = /^(?:اقرب|أقرب|وين اقرب|وين أقرب|اريد|أريد)\s+(.+)$/;
 function search(q: string, at: Pt): Hit[] {
   q = q.trim(); const f = FIRST.exec(q); if (f) q = f[1];
@@ -57,7 +58,7 @@ function search(q: string, at: Pt): Hit[] {
   const cat = (s: string) => { const c = catOf.get(norm(s)) ?? catOf.get(toks(s).join(' ')); const i = c ? cats.indexOf(c) : -1; return i < 0 ? undefined : i; };
   const m = NEAR.exec(q);
   if (m) {
-    const marks = find(m[3], at, 3), rad = /مقابل|كبال|گبال|بصف|جنب|بجانب|ورا|خلف/.test(m[2]) ? 500 : 1500, what = m[1].trim(); if (!what) return marks;
+    const marks = find(m[3], at, 3), rad = /مقابل|أمام|امام|قبالة|كبال|گبال|بصف|جنب|بجانب|ورا|خلف/.test(m[2]) ? 500 : 1500, what = m[1].trim(); if (!what) return marks;
     const o: Hit[] = []; for (const k of marks) { const c = cat(what); for (const h of c !== undefined ? find('', k, 6, rad, c) : find(what, k, 6, rad)) if (!o.some(z => z.n === h.n && z.x === h.x)) o.push({ ...h, near: k.n, d: dist(at.x, at.y, h.x, h.y) }); }
     return (o.length ? o : marks).slice(0, 20);
   }

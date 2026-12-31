@@ -76,7 +76,7 @@ public final class MapScreen extends Screen implements DefaultLifecycleObserver 
     }
     @NonNull @Override public Template onGetTemplate() {
         ActionStrip.Builder strip = new ActionStrip.Builder();
-        if (nav == null) strip.addAction(new Action.Builder().setTitle("وين رايح؟").setIcon(icon(R.drawable.car_search)).setOnClickListener(() -> getScreenManager().push(new SearchScreen(getCarContext(), this))).build());
+        if (nav == null) strip.addAction(new Action.Builder().setTitle("إلى أين؟").setIcon(icon(R.drawable.car_search)).setOnClickListener(() -> getScreenManager().push(new SearchScreen(getCarContext(), this))).build());
         else strip.addAction(new Action.Builder().setTitle("إنهاء").setOnClickListener(() -> map.call("stop")).build());
         strip.addAction(new Action.Builder().setIcon(icon(R.drawable.car_report)).setOnClickListener(() -> getScreenManager().push(new ReportScreen(getCarContext(), this))).build());
         NavigationTemplate.Builder b = new NavigationTemplate.Builder().setActionStrip(strip.build()).setBackgroundColor(CarColor.createCustom(0xFF0B2B36, 0xFF0B2B36))

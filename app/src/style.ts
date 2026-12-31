@@ -1,15 +1,15 @@
 import type { StyleSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Palette } from './sun';
-import a4 from '@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-arabic-400-normal.woff2?url';
-import a6 from '@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-arabic-600-normal.woff2?url';
-import l4 from '@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-latin-400-normal.woff2?url';
-import l6 from '@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-latin-600-normal.woff2?url';
+import a4 from '@fontsource/noto-naskh-arabic/files/noto-naskh-arabic-arabic-400-normal.woff2?url';
+import a6 from '@fontsource/noto-naskh-arabic/files/noto-naskh-arabic-arabic-600-normal.woff2?url';
+import l4 from '@fontsource/noto-naskh-arabic/files/noto-naskh-arabic-latin-400-normal.woff2?url';
+import l6 from '@fontsource/noto-naskh-arabic/files/noto-naskh-arabic-latin-600-normal.woff2?url';
 const abs = (u: string) => new URL(u, location.href).href;
 const AR = ['U+0600-06FF', 'U+0750-077F', 'U+0870-08FF', 'U+200C-200E', 'U+FB50-FDFF', 'U+FE70-FEFC'];
 const W = (...s: number[]): any => ['interpolate', ['exponential', 1.6], ['zoom'], ...s];
 const is = (...c: string[]): any => ['match', ['get', 'c'], c, true, false];
 const link: any = ['has', 'l'], not = (e: any): any => ['!', e], all = (...e: any[]): any => ['all', ...e];
-export const FONT = ['plex'], BOLD = ['plexb'];
+export const FONT = ['naskh'], BOLD = ['naskhb'];
 
 export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { three: boolean; lite: boolean; dark: boolean }): StyleSpecification {
   const road = (id: string, f: any, w: any, color: string, minzoom: number, casing?: [string, any]): LayerSpecification[] => {
@@ -33,7 +33,7 @@ export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { thr
   const label = (id: string, kinds: string[], size: any, minzoom: number, maxzoom: number, font = FONT, extra: any = {}): any => ({ id, type: 'symbol', source: 'v', 'source-layer': 'label', minzoom, maxzoom, filter: ['match', ['get', 'k'], kinds, true, false], layout: { 'text-field': ['get', 'n'], 'text-font': font, 'text-size': size, 'text-max-width': 7, 'text-padding': 6, 'symbol-sort-key': ['-', 0, ['coalesce', ['get', 'p'], 0]], ...extra }, paint: { 'text-color': p.text, 'text-halo-color': p.halo, 'text-halo-width': 1.6, 'text-halo-blur': .4 } });
   return {
     version: 8,
-    'font-faces': { plex: [{ url: abs(a4), 'unicode-range': AR }, { url: abs(l4) }], plexb: [{ url: abs(a6), 'unicode-range': AR }, { url: abs(l6) }] } as any,
+    'font-faces': { naskh: [{ url: abs(a4), 'unicode-range': AR }, { url: abs(l4) }], naskhb: [{ url: abs(a6), 'unicode-range': AR }, { url: abs(l6) }] } as any,
     sources: {
       v: { type: 'vector', tiles: ['dk://v/{z}/{x}/{y}'], minzoom: 4, maxzoom: 14, attribution: '© OpenStreetMap contributors, Overture Maps Foundation' },
       b: { type: 'vector', tiles: ['dk://b/{z}/{x}/{y}'], minzoom: 14, maxzoom: 14 },
