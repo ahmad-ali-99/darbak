@@ -39,3 +39,4 @@ h2 { font-size: 21px; font-weight: 700; margin: 0; line-height: 1.35; text-wrap:
 @media (min-width: 760px) { #ui { inset-inline: 20px auto; width: 400px } .sheet:not(.full) { border-radius: 26px; margin-bottom: 20px } .full { inset: 0 20px 0 auto; width: 400px } .turn { inset-inline: 20px auto; width: 400px } }
 @media (max-height: 460px) { .sheet { max-height: 92vh } .chips { display: none } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+.car #ui, .car .maplibregl-ctrl-attrib-button { display: none }

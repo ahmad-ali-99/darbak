@@ -1,0 +1,39 @@
+# App + map data -> GitHub Pages. APK -> same site, when a signing key is set.
+name: site
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: site, cancel-in-progress: true }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/configure-pages@v5
+        id: p
+        with: { enablement: true }
+      - name: Map data
+        run: gh release download maps -p maps.tar -D /tmp && mkdir -p /tmp/data && tar -xf /tmp/maps.tar -C /tmp/data
+      - name: Engine
+        run: rustup target add wasm32-unknown-unknown && cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown && cp engine/target/wasm32-unknown-unknown/release/darbak_engine.wasm app/src/engine.wasm
+      - name: Web app
+        working-directory: app
+        run: npm ci && npx tsc --noEmit && npx vite build && cp -r dist /tmp/web
+      - name: APK
+        env: { KEY: '${{ secrets.DARBAK_KEYSTORE_B64 }}', DARBAK_KEY_PASS: '${{ secrets.DARBAK_KEY_PASS }}', DARBAK_BUILD: '${{ github.run_number }}' }
+        if: env.KEY != ''
+        run: |
+          echo "$KEY" | base64 -d > /tmp/k.jks; export DARBAK_KEYSTORE=/tmp/k.jks
+          cd app && VITE_DATA_URL="${{ steps.p.outputs.base_url }}/data/" npx vite build && npx cap sync android
+          cd ../android && bash ./gradlew -q assembleRelease && cp app/build/outputs/apk/release/app-release.apk /tmp/web/darbak.apk; rm -f /tmp/k.jks
+      - name: Assemble
+        run: mv /tmp/data /tmp/web/data && printf '{"live":"%s"}' "${{ vars.LIVE_URL }}" > /tmp/web/data/config.json && du -sh /tmp/web
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: /tmp/web }
+      - uses: actions/deploy-pages@v4
+        id: d

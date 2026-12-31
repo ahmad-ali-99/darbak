@@ -5,22 +5,27 @@ import glWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { makeStyle } from './style';
 import { palette } from './sun';
 import { CATC, RC, icon, sprite } from './icons';
-import { DATA, download, drop, has, index, initTiles, loadIndex, packFiles, regionAt, sweep, type Region } from './data';
-import { allPlaces, call, graph, places, route, type Hit, type Route } from './brain';
+import { config, download, drop, has, index, initTiles, loadIndex, packFiles, regionAt, sweep, type Region } from './data';
+import { allPlaces, call, graph, route, type Hit, type Route } from './brain';
 import * as geo from './geo';
 import * as live from './live';
 import { S, lite, same, save, visited, type Spot } from './store';
 import { Track, cues, level } from './nav';
+import { initNative } from './native';
 import { CAT, KIND, km, kmt, mins, speak, step } from './say';
 
 const $ = (q: string, r: ParentNode = document) => r.querySelector(q) as HTMLElement;
 const ui = $('#ui'), h = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+/** Android Auto shows this same page; its buttons live in the car's own templates */
+const CAR = new URLSearchParams(location.search).has('car'), host = (m: object) => (window as any).CarHost?.post(JSON.stringify(m));
+if (CAR) document.documentElement.classList.add('car');
 const FC = (f: any[]) => ({ type: 'FeatureCollection' as const, features: f }), LINE = (c: any, p: any = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: c } });
 const src = (n: string) => map.getSource(n) as GeoJSONSource | undefined;
 let cats: string[] = [], map: GL, me: geo.Fix | null = null, follow = false, wantLocate = false;
 type Screen = 'home' | 'place' | 'routes' | 'nav' | 'over'; let screen: Screen = 'home';
 
 function toast(t: string, act?: [string, () => void], ms = 4200) {
+  if (CAR) { host({ t: 'toast', m: t }); if (act?.[0] === 'غيّر الطريق') act[1](); return; }
   $('.toast')?.remove(); const e = document.createElement('div'); e.className = 'toast'; e.setAttribute('role', 'status'); e.textContent = t;
   if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { e.remove(); act[1](); }; e.append(b); } document.body.append(e); setTimeout(() => e.remove(), ms);
 }
@@ -29,7 +34,7 @@ function panel(html: string, acts: Record<string, (el: HTMLElement) => void>, s:
   screen = s; ui.innerHTML = html; const go = (e: Event) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b && ui.contains(b)) acts[b.dataset.a!]?.(b); };
   ui.onclick = go; liveTag(); requestAnimationFrame(pad);
 }
-const padding = () => { const s = $('.dock', ui)?.offsetHeight ?? 0; return innerWidth >= 760 ? { left: 0, right: 420, top: 0, bottom: 0 } : { bottom: Math.min(s, innerHeight * .6), top: screen === 'nav' ? innerHeight * .34 : 0, left: 0, right: 0 }; };
+const padding = () => { const s = $('.dock', ui)?.offsetHeight ?? 0; if (area) return { left: area[0], top: area[1] + (track ? (area[3] - area[1]) * .4 : 0), right: innerWidth - area[2], bottom: innerHeight - area[3] }; return innerWidth >= 760 ? { left: 0, right: 420, top: 0, bottom: 0 } : { bottom: Math.min(s, innerHeight * .6), top: screen === 'nav' ? innerHeight * .34 : 0, left: 0, right: 0 }; };
 /** setPadding cancels a running camera move, so wait for it to finish */
 const pad = () => { if (!map) return; if (map.isMoving()) map.once('moveend', () => requestAnimationFrame(pad)); else { const a = map.getPadding(), b = padding(); if (Object.keys(b).some(k => Math.abs((a as any)[k] - (b as any)[k]) > 1)) map.setPadding(b); } };
 const fly = (o: any) => requestAnimationFrame(() => requestAnimationFrame(() => map.easeTo({ ...o, padding: padding() })));
@@ -129,14 +134,14 @@ function steps(r: Route) { panel(`<div class="sheet full"><div class="hd"><div><
 let track: Track | null = null, off = 0, said = new Set<string>(), shown = 0, raf = 0, lastFrame = 0, bear = 0, busy = false, lock: any = null, limit = 0, asked = 0;
 async function begin() {
   const r = routes[chosen]; if (!r || !me) return; track = new Track(r); routes = []; follow = true; off = 0; said.clear(); shown = 0; bear = track.at(5).b; geo.navigating(true);
-  if (S.share === null && live.enabled) consent(); else navUI(); if (S.voice) speak(step(r.s[0])); keepAwake(); drawNav(); cancelAnimationFrame(raf); lastFrame = 0; raf = requestAnimationFrame(frame); onFix(me);
+  if (S.share === null && live.enabled && !CAR) consent(); else navUI(); if (S.voice) speak(step(r.s[0])); keepAwake(); drawNav(); cancelAnimationFrame(raf); lastFrame = 0; raf = requestAnimationFrame(frame); onFix(me);
 }
 function consent() {
   panel(`<div class="dock"><div class="sheet"><h2>تشارك سرعتك حتى نعرف الزحمة؟</h2><p>ندز سرعة الشارع فقط، بدون اسمك أو رقمك، وما ندز أول 300 متر وآخر 300 متر من مشوارك. تكدر تطفيها من الإعدادات.</p><div class="acts"><button class="btn go" data-a="y">أشارك</button><button class="btn" data-a="n">لا</button></div></div></div>`, { y: () => { S.share = true; save(); navUI(); }, n: () => { S.share = false; save(); navUI(); } }, 'nav');
 }
 async function keepAwake() { try { lock = await (navigator as any).wakeLock?.request('screen'); } catch { /* unsupported or battery saver */ } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && track) keepAwake(); });
-function stopNav(done = false) { track = null; cancelAnimationFrame(raf); lock?.release?.(); lock = null; geo.navigating(false); follow = false; meMark?.getElement().classList.remove('nav'); map.easeTo({ pitch: S.three ? 40 : 0, bearing: 0, zoom: 15 }); if (done) { const s = sel; home(); toast(`وصلت${s ? ' إلى ' + s.n : ''} بالسلامة`); } else home(); if (me) setMe(me.x, me.y, 0); }
+function stopNav(done = false) { track = null; host({ t: 'end' }); cancelAnimationFrame(raf); lock?.release?.(); lock = null; geo.navigating(false); follow = false; meMark?.getElement().classList.remove('nav'); map.easeTo({ pitch: S.three ? 40 : 0, bearing: 0, zoom: 15 }); if (done) { const s = sel; home(); toast(`وصلت${s ? ' إلى ' + s.n : ''} بالسلامة`); } else home(); if (me) setMe(me.x, me.y, 0); }
 function navUI() {
   panel(`<div class="turn" aria-live="off"></div><div class="dock"><div class="lim" hidden></div><div class="sp" hidden><b></b><small>كم/س</small></div><div class="fabs">${fab('voice', S.voice ? 'voice' : 'mute', S.voice ? 'اكتم الصوت' : 'شغّل الصوت', S.voice)}${follow ? '' : fab('re', 'follow', 'ارجع لموقعي', true)}</div><button class="rep" data-a="rep">${icon('report')}بلّغ</button><div class="sheet home"><div class="eta"><div class="m"><b></b><p></p></div><button class="btn warn" style="flex:none" data-a="end">إنهاء</button></div></div></div>`,
     { end: () => stopNav(), rep: reportSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); navUI(); } }, 'nav'); tick();
@@ -146,6 +151,7 @@ function tick() {
   const t = track; if (!t || screen !== 'nav' || !$('.turn', ui)) return; const n = t.next(), s = t.r.s[n], d = t.stepAt[n] - t.s, [a, u] = km(d), after = t.r.s[n + 1];
   $('.turn', ui).innerHTML = `${icon(MI(s.k))}<div class="m"><div class="n">${a} <small>${u}</small></div><div class="w">${h(step(s))}</div></div>${after && after.k !== 'arrive' && s.d < 180 ? `<div class="then">وبعدها ${icon(MI(after.k))}</div>` : ''}`;
   const left = t.left(), e = new Date(Date.now() + left * 1000); $('.eta b', ui).textContent = mins(left); $('.eta p', ui).textContent = `${kmt(t.len - t.s)} · توصل ${e.toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}`;
+  if (CAR) host({ t: 'nav', k: s.k, x: s.x, d, s: step(s), left: Math.round(left), rem: t.len - t.s });
   const v = Math.round((me?.v ?? 0) * 3.6), sp = $('.sp', ui); sp.hidden = false; $('b', sp).textContent = String(v); sp.classList.toggle('over', limit > 0 && v > limit + 5); const lm = $('.lim', ui); lm.hidden = !limit; lm.textContent = String(limit || '');
 }
 function announce() {
@@ -257,11 +263,25 @@ async function get(r: Region) {
   jobs.delete(r.id); packs();
 }
 
+// ---------- car ----------
+let area: number[] | null = null;
+function initCar() {
+  let list: Spot[] = []; const show = () => host({ t: 'hits', h: list.map(s => ({ n: s.n, s: s.sub ?? '' })) });
+  (window as any).Car = {
+    area: (l: number, t: number, r: number, b: number) => { area = [l, t, r, b]; map.setPadding(padding()); }, pan: (x: number, y: number) => { follow = false; map.panBy([x, y], { duration: 0 }); }, zoom: (f: number) => { follow = false; map.zoomTo(map.getZoom() + Math.log2(f), { duration: 0 }); },
+    locate, stop: () => stopNav(), search: async (q: string) => { const c = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }; if (!q) list = [S.home && { ...S.home, n: 'البيت', sub: S.home.n }, S.work && { ...S.work, n: 'الشغل', sub: S.work.n }, ...S.saved, ...S.recent].filter(Boolean).slice(0, 6) as Spot[]; else list = (await call<Hit[]>('search', q, { x: c.x, y: c.y })).slice(0, 6).map(r => ({ n: r.n, x: r.x, y: r.y, c: cats[r.c], sub: `${CAT[cats[r.c]]} · ${kmt(r.d!)}` })); show(); },
+    go: async (i: number) => { if (track) stopNav(); sel = list[i]; if (!sel) return; flag(sel); await plan(); if (routes.length) begin(); },
+    report: (k: string) => { reportSheet(); ($(`[data-k="${k}"]`, ui) as HTMLElement | null)?.click(); },
+  };
+  host({ t: 'ready' }); locate();
+}
+
 // ---------- boot ----------
 async function loadNear() { const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, r = regionAt(p.x, p.y); await graph().catch(() => {}); if (r) await graph(r).catch(() => {}); }
 async function boot() {
-  initTiles(); setWorkerUrl(glWorker);
+  if (!CAR) initNative(); initTiles(); setWorkerUrl(glWorker);
   try { await loadIndex(); } catch { document.body.innerHTML = '<div class="sheet full"><h2>أول فتح يحتاج إنترنت</h2><p>اتصل بالنت وافتح دربك مرة ثانية. بعدها يشتغل بدونه.</p><div class="acts"><button class="btn go" onclick="location.reload()">جرّب مرة ثانية</button></div></div>'; return; }
+  live.configure((await config()).live ?? import.meta.env.VITE_LIVE_URL);
   cats = await (await fetch(new URL('cats.json', document.baseURI))).json(); await call('cats', cats);
   const m = /#p=([\d.]+),([\d.]+),?(.*)/.exec(location.hash), v = S.view ?? [44.387, 33.312, 13.6];
   const st = paint(true)!; map = new GL({ container: 'map', style: st, center: m ? [+m[2], +m[1]] : [v[0], v[1]], zoom: m ? 15.5 : v[2], pitch: S.three && !lite() ? 48 : 0, maxPitch: 70, minZoom: 5, maxZoom: 19.5, maxBounds: [[36.5, 27.6], [51, 39.2]], attributionControl: { compact: true }, pixelRatio: Math.min(devicePixelRatio, lite() ? 1.5 : 2.5), fadeDuration: 150, canvasContextAttributes: { antialias: !lite() } as any });
@@ -276,8 +296,9 @@ async function boot() {
   let hold = 0; map.on('touchstart', e => { clearTimeout(hold); if (e.points.length === 1) hold = window.setTimeout(() => tap(e.point, e.lngLat, true), 550); }); for (const k of ['touchmove', 'touchend', 'touchcancel', 'movestart'] as const) map.on(k, () => clearTimeout(hold));
   home(); if (m) pick({ n: decodeURIComponent(m[3] || '') || 'مكان على الخريطة', x: +m[2], y: +m[1] });
   loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); loading.then(loadNear).then(sweep).catch(() => {});
+  if (CAR) return initCar();
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
   setInterval(() => { if (!document.hidden) { paint(); liveTag(); } }, 60000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);
-  if ('serviceWorker' in navigator && import.meta.env.PROD) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track) toast('نزلت نسخة أحدث', ['افتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
+  if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track) toast('نزلت نسخة أحدث', ['افتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
 }
-boot(); void DATA; void places;
+boot();

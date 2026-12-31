@@ -1,0 +1,1 @@
+{ "appId": "iq.darbak.maps", "appName": "دربك", "webDir": "dist", "android": { "path": "../android", "backgroundColor": "#0b2b36" }, "server": { "androidScheme": "https" } }

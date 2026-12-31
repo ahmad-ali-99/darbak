@@ -1,11 +1,10 @@
-import pickle, numpy as np, shapely
-RAW="/home/user/raw"; OUT="/home/user/out"
+import os, numpy as np, shapely
+RAW=os.environ.get("DARBAK_RAW","/home/user/raw"); OUT=os.environ.get("DARBAK_OUT","/home/user/out")
 # region index is stable: it is part of every road id. 0 = national main roads.
 REGIONS=["base","IQ-BG","IQ-BA","IQ-NI","IQ-AR","IQ-SU","IQ-DA","IQ-KI","IQ-AN","IQ-SD","IQ-DI","IQ-BB","IQ-KA","IQ-NA","IQ-QA","IQ-WA","IQ-DQ","IQ-MA","IQ-MU","IQ-HA"]
 AR={"IQ-BG":"بغداد","IQ-BA":"البصرة","IQ-NI":"نينوى","IQ-AR":"أربيل","IQ-SU":"السليمانية","IQ-DA":"دهوك","IQ-KI":"كركوك","IQ-AN":"الأنبار","IQ-SD":"صلاح الدين","IQ-DI":"ديالى","IQ-BB":"بابل","IQ-KA":"كربلاء","IQ-NA":"النجف","IQ-QA":"القادسية","IQ-WA":"واسط","IQ-DQ":"ذي قار","IQ-MA":"ميسان","IQ-MU":"المثنى","IQ-HA":"حلبجة"}
-_R=pickle.load(open(RAW+"/iq.pkl","rb"))
-POLY={(k[1] or "IQ-HA"):g for k,g in _R.items() if k[0]=="region"}
-IRAQ=_R[("country",None)]
+import json as _json 
+_R=_json.load(open(RAW+"/iq.json")); IRAQ=shapely.from_wkt(_R["IQ"]); POLY={k:shapely.from_wkt(v) for k,v in _R.items() if k!="IQ"}
 import re as _re
 def pretty(n):
     """Baghdad-style codes: 609 -> محلة 609, 609-18 -> زقاق 18 (with its mahalla when full)"""
