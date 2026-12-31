@@ -280,7 +280,8 @@ live.on.report = (r, fresh) => {
   if (fresh && track) { const t = track, i = t.r.e.findIndex((q, j) => q[0] === r.key && t.edgeAt[j] > t.s); if (i >= 0) { const m = `${KIND[r.k]} أمامك بعد ${kmt(t.edgeAt[i] - t.s)}`; toast(m); if (S.voice) speak(m); } }
 };
 live.on.gone = id => { const r = reports.get(id); if (!r) return; r.m.remove(); reports.delete(id); effect(r, false); liveTag(); };
-live.on.reset = room => { for (const r of [...reports.values()]) if (r.room === room) live.on.gone(r.id); const g = index.regions.find(q => q.id === room)?.i; const ks = [...speedOf.keys()].filter(k => roomOf.get(k) === room || (k >>> 21) === g); if (ks.length) live.on.speeds(ks.map(k => [k, -1, 0])); };
+live.on.fade = room => { const g = index.regions.find(q => q.id === room)?.i; const ks = [...speedOf.keys()].filter(k => roomOf.get(k) === room || (k >>> 21) === g); if (ks.length) live.on.speeds(ks.map(k => [k, -1, 0])); };
+live.on.reset = room => { for (const r of [...reports.values()]) if (r.room === room) live.on.gone(r.id); live.on.fade(room); };
 live.on.state = liveTag; const roomOf = new Map<number, string>();
 live.on.speeds = async s => {
   if (!s.length) return; await graph().catch(() => {}); for (const g of new Set(s.map(q => q[0] >>> 21))) { const r = index.regions.find(q => q.i === g); if (r) await graph(r).catch(() => {}); }

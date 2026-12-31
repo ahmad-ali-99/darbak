@@ -15,35 +15,46 @@ export default {
     return env.ROOM.get(env.ROOM.idFromName(`${m[1]}/${v}`)).fetch(req);
   },
 };
-/** One governorate. Reports are stored; speeds live only in memory and are never tied to a person. */
+/** One governorate. Sleeps between messages (hibernation), so quiet rooms cost nothing.
+ *  Reports are stored; speeds live only in memory and are never tied to a person. */
+type Me = { id: string; ip: string };
 export class Room extends DurableObject<Env> {
   private reports = new Map<string, Report>(); private voted = new Map<string, string[]>(); private speeds = new Speeds(2);
   private rep = new Limit(40, 3600_000); private votes = new Limit(300, 3600_000); private mine = new Limit(6, 3600_000); private msgs = new Limit(120, 60_000);
-  private who = new Map<WebSocket, { id: string; ip: string }>(); private timer?: ReturnType<typeof setInterval>; private salt = crypto.randomUUID();
+  private salt = ''; private last = 0; private due = false; private alarmAt = 0; private stale = false; private marked = false;
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS r(id TEXT PRIMARY KEY, j TEXT NOT NULL, exp INTEGER NOT NULL)');
-    for (const q of ctx.storage.sql.exec('SELECT j FROM r WHERE exp > ?', Date.now())) { const r = JSON.parse(q.j as string) as Report; this.reports.set(r.id, r); }
+    super(ctx, env); const q = ctx.storage.sql; q.exec('CREATE TABLE IF NOT EXISTS r(id TEXT PRIMARY KEY, j TEXT NOT NULL, exp INTEGER NOT NULL)'); q.exec('CREATE TABLE IF NOT EXISTS k(k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+    for (const x of q.exec('SELECT j FROM r')) { const { v, ...r } = JSON.parse(x.j as string); this.reports.set(r.id, r); this.voted.set(r.id, v ?? []); }
+    // address hashes use a secret that changes daily, so they cannot be followed over time
+    const day = new Date().toISOString().slice(0, 10), old = this.get('salt'); if (old?.startsWith(day)) this.salt = old; else { this.salt = day + crypto.randomUUID(); this.set('salt', this.salt); }
+    this.stale = this.get('speeds') === '1'; // we slept while roads were coloured: that memory is gone, tell the phones
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // answered without waking up
   }
+  private get(k: string) { return this.ctx.storage.sql.exec('SELECT v FROM k WHERE k = ?', k).toArray()[0]?.v as string | undefined; }
+  private set(k: string, v: string) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO k VALUES(?,?)', k, v); }
   async fetch(req: Request) {
-    if (this.who.size >= 5000) return new Response('busy', { status: 503 });
-    const [a, b] = Object.values(new WebSocketPair()); b.accept();
-    // salted, in memory only: limits spam without keeping addresses
+    if (this.ctx.getWebSockets().length >= 5000) return new Response('busy', { status: 503 });
     const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.salt + (req.headers.get('CF-Connecting-IP') ?? '')));
-    const me = { id: crypto.randomUUID(), ip: [...new Uint8Array(h, 0, 8)].join('.') }; this.who.set(b, me);
-    b.addEventListener('message', e => { try { this.got(b, me, e.data); } catch { /* bad message */ } });
-    const bye = () => { this.who.delete(b); if (!this.who.size) { clearInterval(this.timer!); this.timer = undefined; } }; b.addEventListener('close', bye); b.addEventListener('error', bye);
-    this.timer ??= setInterval(() => this.tick(), 1000);
-    const now = Date.now(); b.send(JSON.stringify({ t: 'snap', r: [...this.reports.values()].filter(r => r.exp > now), s: this.speeds.all() }));
+    const [a, b] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(b); b.serializeAttachment({ id: crypto.randomUUID(), ip: [...new Uint8Array(h, 0, 8)].join('.') } satisfies Me);
+    const now = Date.now(); this.wake(); b.send(JSON.stringify({ t: 'snap', r: [...this.reports.values()].filter(r => r.exp > now), s: this.speeds.all() }));
     return new Response(null, { status: 101, webSocket: a });
   }
-  private all(m: object) { const s = JSON.stringify(m); for (const w of this.who.keys()) try { w.send(s); } catch { this.who.delete(w); } }
-  private save(r: Report) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO r VALUES(?,?,?)', r.id, JSON.stringify(r), r.exp); }
+  /** after a sleep, clear road colours nobody is refreshing any more */
+  private wake() { if (!this.stale) return; this.stale = false; this.set('speeds', '0'); this.all({ t: 'sr' }); }
+  private all(m: object) { const s = JSON.stringify(m); for (const w of this.ctx.getWebSockets()) try { w.send(s); } catch { /* closing */ } }
+  private save(r: Report) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO r VALUES(?,?,?)', r.id, JSON.stringify({ ...r, v: this.voted.get(r.id) }), r.exp); this.plan(); }
   private kill(id: string) { this.reports.delete(id); this.voted.delete(id); this.ctx.storage.sql.exec('DELETE FROM r WHERE id = ?', id); this.all({ t: 'x', id }); }
-  private tick() { const now = Date.now(); const d = this.speeds.diff(now); if (d.length) this.all({ t: 's', s: d }); for (const r of this.reports.values()) if (r.exp <= now) this.kill(r.id); }
-  private got(w: WebSocket, me: { id: string; ip: string }, d: unknown) {
-    if (typeof d !== 'string' || d.length > 2000) return; if (d === 'ping') return w.send('pong');
-    const now = Date.now(); if (!this.msgs.ok(me.id, now)) return; const m = JSON.parse(d);
-    if (m.t === 'spd') return this.speeds.add(me.id, m.s, now);
+  /** one alarm: the next report to expire, or a minute from now while roads carry speeds */
+  private plan() { let t = this.speeds.size ? Date.now() + 60_000 : Infinity; for (const r of this.reports.values()) t = Math.min(t, r.exp); if (t === Infinity || (this.alarmAt > Date.now() && this.alarmAt <= t)) return; this.alarmAt = t; void this.ctx.storage.setAlarm(t); }
+  async alarm() { this.alarmAt = 0; this.wake(); const now = Date.now(); for (const r of [...this.reports.values()]) if (r.exp <= now) this.kill(r.id); this.flush(); this.plan(); }
+  private flush() { this.last = Date.now(); this.due = false; const d = this.speeds.diff(this.last); if (d.length) this.all({ t: 's', s: d }); const on = this.speeds.all().length > 0; if (on !== this.marked) { this.marked = on; this.set('speeds', on ? '1' : '0'); } }
+  /** at most one traffic update a second, and only when something changed */
+  private soon() { if (this.due) return; const w = this.last + 1000 - Date.now(); if (w <= 0) return this.flush(); this.due = true; setTimeout(() => this.flush(), w); }
+  async webSocketMessage(w: WebSocket, d: string | ArrayBuffer) { this.wake(); try { this.got(w, w.deserializeAttachment() as Me, d); } catch { /* bad message */ } }
+  async webSocketClose(w: WebSocket) { try { w.close(); } catch { /* already closed */ } }
+  private got(w: WebSocket, me: Me, d: unknown) {
+    if (typeof d !== 'string' || d.length > 2000) return; const now = Date.now(); if (!this.msgs.ok(me.id, now)) return; const m = JSON.parse(d);
+    if (m.t === 'spd') { this.speeds.add(me.id, m.s, now); this.soon(); this.plan(); return; }
     if (m.t === 'vote') { const r = this.reports.get(m.id); if (r && this.votes.ok(me.ip, now)) this.cast(r, me, !!m.up, now); return; }
     if (m.t !== 'rep' || !check(m)) return;
     const t = twin(this.reports.values(), m); if (t) return this.cast(t, me, true, now);
@@ -51,7 +62,7 @@ export class Room extends DurableObject<Env> {
     const r: Report = { id: crypto.randomUUID().slice(0, 12), k: m.k, x: +m.x.toFixed(5), y: +m.y.toFixed(5), key: m.key, at: now, exp: now + TTL[m.k], up: 1, down: 0 };
     this.reports.set(r.id, r); this.voted.set(r.id, [me.id + '+', me.ip + '+']); this.save(r); this.all({ t: 'r', r, n: true });
   }
-  private cast(r: Report, me: { id: string; ip: string }, up: boolean, now: number) {
+  private cast(r: Report, me: Me, up: boolean, now: number) {
     // one "still there" and one "gone" per phone; carriers here share addresses, so allow a few per address
     const s = up ? '+' : '-'; let v = this.voted.get(r.id); if (!v) this.voted.set(r.id, v = []);
     if (v.includes(me.id + s) || v.filter(q => q === me.ip + s).length >= 3) return; v.push(me.id + s, me.ip + s);

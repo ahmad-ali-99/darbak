@@ -41,7 +41,7 @@ jobs:
           cd app && VITE_DATA_URL="${{ steps.p.outputs.base_url }}/data/" npx vite build && npx cap sync android
           cd ../android && bash ./gradlew -q assembleRelease && cp app/build/outputs/apk/release/app-release.apk /tmp/web/darbak.apk; rm -f /tmp/k.jks
       - name: Assemble
-        run: mv /tmp/data /tmp/web/data && printf '{"live":"%s"}' "${{ vars.LIVE_URL }}" > /tmp/web/data/config.json && du -sh /tmp/web
+        run: mv /tmp/data /tmp/web/data && printf '{"live":"%s"}' "${{ vars.LIVE_URL || 'https://darbak-live.darbak.workers.dev' }}" > /tmp/web/data/config.json && du -sh /tmp/web
       - uses: actions/upload-pages-artifact@v3
         with: { path: /tmp/web }
       - uses: actions/deploy-pages@v4
