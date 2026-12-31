@@ -1,25 +1,32 @@
-"""Everyday places and road hazards from OpenStreetMap (Overpass): fuel, mosques, pharmacies, banks, bumps, cameras...
-Small polite queries, one at a time; places outside Iraq are dropped here."""
-import json, sys, time, urllib.request, urllib.parse, numpy as np, shapely
-from common import RAW, IRAQ
-F=lambda k,v,extra="":f'nwr["{k}"~"^({v})$"]{extra}'
-Q=[("places",[F("amenity",v)]) for v in ("fuel|charging_station|car_wash|parking","place_of_worship","pharmacy|hospital|clinic|doctors|dentist","bank|atm|bureau_de_change|police|fire_station|post_office|townhall|courthouse","restaurant|fast_food|cafe|ice_cream|marketplace|cinema|theatre|community_centre","school|university|college|kindergarten|library|bus_station")]
-Q+=[("places",['nwr["shop"]["name"]',F("shop","supermarket|bakery|car_repair|mall|tyres")]),("places",[F("tourism","hotel|motel|guest_house|museum|attraction|viewpoint|zoo"),'nwr["historic"]["name"]']),("places",[F("leisure","park|stadium|sports_centre|water_park",'["name"]'),F("office","government|diplomatic"),'nwr["healthcare"]["name"]','nwr["aeroway"="aerodrome"]["name"]'])]
-Q+=[("road",['node["highway"="speed_camera"]','node["traffic_calming"]'])]
-out={"places":{},"road":{}}; shapely.prepare(IRAQ); B="(29.0,38.7,37.4,48.7)"
-for k,qs in Q:
-    body=urllib.parse.urlencode({"data":f'[out:json][timeout:60];({"".join(q+B+";" for q in qs)});out tags center qt;'}).encode()
-    for n in range(5):
-        try:
-            r=json.load(urllib.request.urlopen(urllib.request.Request("https://overpass-api.de/api/interpreter",data=body,headers={"User-Agent":"iraq-map-build/1.0"}),timeout=100))
-            if r.get("remark"): raise RuntimeError(r["remark"])
-            break
-        except Exception as e:
-            print(qs[0][:50],"retry",e,file=sys.stderr,flush=True)
-            if n==4: raise
-            time.sleep(15*(n+1))
-    e=[(q["type"][0]+str(q["id"]),q.get("lon",q.get("center",{}).get("lon")),q.get("lat",q.get("center",{}).get("lat")),q.get("tags")) for q in r["elements"]]; e=[q for q in e if q[1] and q[3]]
-    if e: m=shapely.intersects(IRAQ,shapely.points([q[1] for q in e],[q[2] for q in e])); e=[q for q,i in zip(e,m) if i]
-    out[k].update({q[0]:q[1:] for q in e}); print(qs[0][:60],len(e),flush=True); time.sleep(4)
-assert len(out["places"])>5000, len(out["places"])
-for k,v in out.items(): json.dump(list(v.values()),open(f"{RAW}/osm_{k}.json","w"),ensure_ascii=False)
+"""Everyday places and road hazards from the daily OpenStreetMap extract of Iraq (Geofabrik).
+usage: osm.py iraq-latest.osm.pbf"""
+import json, sys, collections, osmium
+from common import RAW
+KEYS=("amenity","shop","tourism","historic","leisure","office","healthcare","aeroway")
+KEEP=("name","name:ar","name:en","official_name","religion","phone","contact:phone","opening_hours","brand","brand:ar","operator","operator:ar","access","traffic_calming","highway")+KEYS
+AM=set("fuel charging_station car_wash parking place_of_worship pharmacy hospital clinic doctors dentist bank atm bureau_de_change police fire_station post_office townhall courthouse restaurant fast_food cafe ice_cream marketplace cinema theatre community_centre school university college kindergarten library bus_station".split())
+VAL=dict(tourism=set("hotel motel guest_house museum attraction viewpoint zoo".split()),leisure=set("park stadium sports_centre water_park garden".split()),office={"government","diplomatic"},aeroway={"aerodrome"})
+SHOP_NO_NAME=set("supermarket bakery car_repair mall tyres".split())
+def wanted(t):
+    named="name" in t or "name:ar" in t
+    if t.get("amenity") in AM: return True
+    if "shop" in t: return named or t["shop"] in SHOP_NO_NAME
+    for k,v in VAL.items():
+        if t.get(k) in v: return named or k=="tourism" and t[k]!="viewpoint"
+    return named and ("historic" in t or "healthcare" in t)
+places=[]; road=[]
+for o in osmium.FileProcessor(sys.argv[1]).with_locations().with_areas(osmium.filter.KeyFilter(*KEYS)).with_filter(osmium.filter.KeyFilter(*KEYS,"traffic_calming","highway")):
+    if o.is_node(): x,y=o.lon,o.lat
+    elif o.is_area():
+        X=[];Y=[]
+        for r in o.outer_rings():
+            for n in r: X.append(n.lon);Y.append(n.lat)
+        if not X: continue
+        x,y=(min(X)+max(X))/2,(min(Y)+max(Y))/2
+    else: continue
+    t={k:o.tags[k] for k in KEEP if k in o.tags}
+    if wanted(t): places.append([round(x,6),round(y,6),t])
+    elif o.is_node() and (t.get("highway")=="speed_camera" or "traffic_calming" in t): road.append([round(x,6),round(y,6),t])
+print("osm places",len(places),collections.Counter(t.get("amenity") for *_,t in places).most_common(12)); print("hazards",len(road))
+if len(sys.argv)<3: assert len(places)>5000
+for k,v in(("places",places),("road",road)): json.dump(v,open(f"{RAW}/osm_{k}.json","w"),ensure_ascii=False)
