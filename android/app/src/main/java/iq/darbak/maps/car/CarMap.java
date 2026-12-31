@@ -1,0 +1,72 @@
+package iq.darbak.maps.car;
+
+import android.annotation.SuppressLint;
+import android.app.Presentation;
+import android.content.Context;
+import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.ViewGroup;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.annotation.NonNull;
+import androidx.car.app.AppManager;
+import androidx.car.app.CarContext;
+import androidx.car.app.SurfaceCallback;
+import androidx.car.app.SurfaceContainer;
+import androidx.webkit.WebViewAssetLoader;
+import org.json.JSONObject;
+
+/** Draws the same map page the phone uses onto the car's screen, and talks to it in JSON. */
+final class CarMap implements SurfaceCallback {
+    interface Listener { void onMessage(JSONObject m); }
+    // same origin as the phone app: saved places, settings and downloaded maps are shared
+    private static final String ORIGIN = "https://localhost";
+    private final CarContext car; private final Listener listener; private final Handler ui = new Handler(Looper.getMainLooper());
+    private VirtualDisplay display; private Presentation show; private WebView web; private Rect visible; private float density = 1f;
+
+    CarMap(CarContext c, Listener l) { car = c; listener = l; car.getCarService(AppManager.class).setSurfaceCallback(this); }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override public void onSurfaceAvailable(@NonNull SurfaceContainer s) {
+        if (s.getSurface() == null) return;
+        release();
+        density = Math.max(.75f, s.getDpi() / 160f);
+        display = car.getSystemService(DisplayManager.class).createVirtualDisplay("darbak-car", s.getWidth(), s.getHeight(), s.getDpi(), s.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        show = new Presentation(car, display.getDisplay());
+        Context c = show.getContext(); web = new WebView(c);
+        web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setGeolocationEnabled(true); web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        WebViewAssetLoader loader = new WebViewAssetLoader.Builder().setDomain("localhost").addPathHandler("/", p -> new WebViewAssetLoader.AssetsPathHandler(c).handle("public/" + (p.isEmpty() ? "index.html" : p))).build();
+        web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return loader.shouldInterceptRequest(r.getUrl()); }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith(ORIGIN + "/"); }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) { cb.invoke(origin, origin.startsWith(ORIGIN) && MapScreen.canLocate(car), false); }
+        });
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void post(String s) { ui.post(() -> { try { listener.onMessage(new JSONObject(s)); } catch (Exception ignored) { } }); }
+        }, "CarHost");
+        show.setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        show.show(); web.loadUrl(ORIGIN + "/?car=1");
+    }
+    /** call window.Car.fn(args...) */
+    void call(String fn, Object... args) {
+        if (web == null) return; StringBuilder b = new StringBuilder("window.Car&&Car.").append(fn).append('(');
+        for (int i = 0; i < args.length; i++) { if (i > 0) b.append(','); b.append(args[i] instanceof String ? JSONObject.quote((String) args[i]) : String.valueOf(args[i])); }
+        web.evaluateJavascript(b.append(')').toString(), null);
+    }
+    void sendArea() { if (visible != null && display != null) call("area", visible.left / density, visible.top / density, visible.right / density, visible.bottom / density); }
+    @Override public void onVisibleAreaChanged(@NonNull Rect r) { visible = r; sendArea(); }
+    @Override public void onScroll(float dx, float dy) { call("pan", dx / density, dy / density); }
+    @Override public void onScale(float x, float y, float f) { call("zoom", f); }
+    @Override public void onSurfaceDestroyed(@NonNull SurfaceContainer s) { release(); }
+    void release() { if (web != null) { web.loadUrl("about:blank"); web.destroy(); web = null; } if (show != null) { show.dismiss(); show = null; } if (display != null) { display.release(); display = null; } }
+}

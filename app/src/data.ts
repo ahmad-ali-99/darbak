@@ -13,12 +13,18 @@ const own = new Map<number, number>();
 export async function loadIndex() {
   const c = await caches.open(CACHE).catch(() => null), u = DATA + 'index.json';
   const net = fetch(u, { cache: 'no-cache' }).then(async r => { if (!r.ok) throw new Error('index ' + r.status); await c?.put(u, r.clone()); return r.json(); });
+  net.catch(() => {}); // handled below; avoids an unhandled rejection while the cache is read
   const old = await c?.match(u);
   // offline or slow network: start from the copy on the phone
-  index = old ? await Promise.race([net.catch(() => old.json()), new Promise<Index>(r => setTimeout(async () => r(await old.clone().json()), 2500))]) : await net;
+  if (old) { const saved: Index = await old.json(); index = await Promise.race([net.catch(() => saved), new Promise<Index>(r => setTimeout(r, 2500, saved))]); } else index = await net;
   net.catch(() => {});
   for (const [y, row] of Object.entries(index.own)) for (const [x, r] of row) own.set(x * 4096 + +y, r);
   return index;
+}
+/** settings that can change without a new app build (address of the live server) */
+export async function config(): Promise<{ live?: string }> {
+  const u = DATA + 'config.json', c = await caches.open(CACHE).catch(() => null);
+  try { const r = await fetch(u, { cache: 'no-cache', signal: AbortSignal.timeout(4000) }); if (!r.ok) throw 0; await c?.put(u, r.clone()); return await r.json(); } catch { return (await c?.match(u))?.json() ?? {}; }
 }
 export const regionName = (i: number) => index.regions.find(r => r.i === i);
 export function regionAt(lon: number, lat: number): Region | undefined {

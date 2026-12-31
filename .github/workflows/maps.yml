@@ -1,0 +1,29 @@
+# Rebuilds all map data from the newest Overture release: monthly, or by hand.
+name: maps
+on:
+  workflow_dispatch:
+  schedule: [{ cron: '23 1 24 * *' }]
+permissions: { contents: write, actions: write }
+concurrency: maps
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { DARBAK_RAW: /mnt/raw, DARBAK_OUT: /mnt/out, GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: |
+          sudo mkdir -p /mnt/raw /mnt/out && sudo chown -R "$USER" /mnt/raw /mnt/out
+          pip -q install pyarrow shapely numpy scipy pillow pmtiles
+          git clone -q --depth 1 https://github.com/felt/tippecanoe /tmp/t && make -s -C /tmp/t -j4 && sudo cp /tmp/t/tippecanoe /usr/local/bin/
+      - name: Build
+        run: |
+          REL=$(curl -fsS 'https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&delimiter=/&prefix=release/' | grep -oE 'release/[0-9]{4}-[0-9-]+\.[0-9]+/' | sort | tail -1 | cut -d/ -f2)
+          echo "release $REL"; FETCH=1 ./data/build.sh "$REL" /tmp/site-data; tar -C /tmp/site-data -cf /tmp/maps.tar .
+      - name: Publish
+        run: |
+          gh release view maps >/dev/null 2>&1 || gh release create maps --title "Map data" --notes "Built automatically. © OpenStreetMap contributors, Overture Maps Foundation"
+          gh release upload maps /tmp/maps.tar --clobber
+          gh workflow run site.yml

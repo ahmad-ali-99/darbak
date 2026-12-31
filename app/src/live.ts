@@ -2,8 +2,9 @@
 import { index } from './data';
 export interface Report { id: string; k: string; x: number; y: number; key: number; at: number; exp: number; up: number; down: number }
 export type Speed = [key: number, kph: number, cars: number];
-const BASE = ((import.meta.env.VITE_LIVE_URL as string) || '').replace(/\/$/, '');
-export const enabled = !!BASE;
+let BASE = '';
+export let enabled = false;
+export const configure = (u?: string) => { BASE = (u ?? '').replace(/\/$/, ''); enabled = !!BASE; };
 type Ev = { report: (r: Report, fresh: boolean) => void; gone: (id: string) => void; speeds: (s: Speed[]) => void; reset: (room: string) => void; state: () => void };
 export const on: Ev = { report() {}, gone() {}, speeds() {}, reset() {}, state() {} };
 export let lastMsg = 0;

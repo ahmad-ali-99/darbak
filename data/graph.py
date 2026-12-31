@@ -87,17 +87,12 @@ def morton(x,y):
     return r
 o=np.argsort(morton(nx,ny),kind="stable"); rank=np.empty(len(o),np.int64); rank[o]=np.arange(len(o)); nx=nx[o]; ny=ny[o]; e[:,0]=rank[e[:,0]]; e[:,1]=rank[e[:,1]]
 X=np.round(nx*1e6).astype(np.int64); Y=np.round(ny*1e6).astype(np.int64)
-# components: drop islands no car can reach
+# keep only roads you can both reach and leave: a pin on an isolated road should snap to one that connects
+from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
 from collections import defaultdict
-par=np.arange(len(nx))
-def find(a):
-    while par[a]!=a: par[a]=par[par[a]]; a=par[a]
-    return a
-for a,b in e[:,:2]:
-    a,b=find(a),find(b)
-    if a!=b: par[a]=b
-root=np.array([find(a) for a in e[:,0]]); u,inv,cnt=np.unique(root,return_inverse=True,return_counts=True); keep=cnt[inv]>=30
-log("components",len(u),"largest",cnt.max(),"edges dropped in tiny islands",int((~keep).sum()))
+f=(e[:,5]&ONEWAY_F)>0; k=(e[:,5]&ONEWAY_B)>0; A=np.concatenate([e[f,0],e[k,1]]); B=np.concatenate([e[f,1],e[k,0]])
+n,lab=connected_components(coo_matrix((np.ones(len(A),np.int8),(A,B)),shape=(len(nx),)*2),directed=True,connection="strong"); big=np.bincount(lab).argmax()
+keep=(lab[e[:,0]]==big)&(lab[e[:,1]]==big); log("strong components",n,"edges dropped",int((~keep).sum()),"km",int(ln[~keep].sum()/1000),"by class",dict(collections.Counter(CLS[c] for c in e[~keep,3])))
 mx=(nx[e[:,0]]+nx[e[:,1]])/2; my=(ny[e[:,0]]+ny[e[:,1]])/2
 reg=region_of(mx,my); reg[e[:,3]<=4]=0; log("regions")
 # roundabouts: the source has no flag, so find small counter-clockwise one-way rings that are really round
