@@ -4,7 +4,7 @@ const c=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTou
 await c.addInitScript(()=>{window.__said=[];speechSynthesis.speak=u=>window.__said.push(u.text);localStorage.setItem('darbak',JSON.stringify({saved:[],recent:[],mode:'night',three:true,lite:false,voice:true,share:true,traffic:true,edits:[]}))});
 const p=await c.newPage();p.on('console',m=>m.type()==='error'&&console.log('E',m.text().slice(0,200)));p.on('pageerror',e=>console.log('PE',e.message));
 await p.goto('http://127.0.0.1:4173/#p=33.3258,44.4137,'+encodeURIComponent('ساحة التحرير'));await p.waitForSelector('[data-a=go]');await p.waitForTimeout(3500);await p.screenshot({path:'/tmp/shots/5.png'});
-await p.click('[data-a=go]');await p.waitForSelector('.opt',{timeout:30000});
+await p.click('[data-a=go]');await p.waitForSelector('.card',{timeout:30000});
 const pts=await p.evaluate(()=>window.__map.getSource('route')._data?.geojson?.features?.find(f=>f.properties.k==='main')?.geometry.coordinates||window.__map.getSource('route').serialize().data.features.find(f=>f.properties.k==='main').geometry.coordinates);console.log('route pts',pts.length);
 await p.click('[data-a=go]');await p.waitForSelector('.turn');
 const R=111195,d=(a,b)=>Math.hypot((b[0]-a[0])*Math.cos(a[1]*Math.PI/180),b[1]-a[1])*R;let acc=0,shot=0;const S=[];let step=70;

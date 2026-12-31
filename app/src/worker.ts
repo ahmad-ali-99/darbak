@@ -102,7 +102,8 @@ const api: Record<string, (...a: any[]) => any> = {
   route: (o: number[], d: number[], h: number, alts: number) => { const r = JSON.parse(out(X.route(o[0], o[1], d[0], d[1], h, alts))); if (r.error) throw new Error(r.error); return r.routes; },
   match: (x: number, y: number, h: number) => { const s = out(X.matched(x, y, h)); if (!s) return null; const a = s.split('\t'); return { key: +a[0], dist: +a[1], x: +a[2], y: +a[3], b: +a[4], free: +a[5], limit: +a[6], name: a[7] }; },
   live: (v: [number, number][]) => { for (const [k, s] of v) X.live(k, s); },
+  opposite: (k: number) => X.opposite(k) >>> 0,
   block: (k: number, on: boolean) => X.block(k, on ? 1 : 0), delay: (k: number, s: number) => X.delay(k, s), clear: () => X.clear_live(),
-  shapes: (ks: number[]) => ks.map(k => { const s = out(X.shape(k)); if (!s) return null; const [f, c, ...p] = s.split(';'); return { k, free: +f, c: +c, g: p.map(q => q.split(',').map(v => +v / 1e6)) }; }),
+  shapes: (ks: number[]) => ks.map(k => { const s = out(X.shape(k));  if (!s) return null; const [f, c, ...p] = s.split(';'); return { k, free: +f, c: +c, g: p.map(q => q.split(',').map(v => +v / 1e6)) }; }),
 };
 self.onmessage = async (e: MessageEvent) => { const { id, m, a } = e.data; try { await ready; self.postMessage({ id, r: await api[m](...a) }); } catch (x: any) { self.postMessage({ id, e: String(x?.message ?? x) }); } };

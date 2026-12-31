@@ -1,0 +1,4 @@
+// two phones keep reporting slow roads for some minutes; a third then connects and should be told the usual speed. node habit.mjs URL keys.json minutes
+import WebSocket from 'ws'; import { readFileSync } from 'node:fs'; const [, , u, f, min] = process.argv, K = JSON.parse(readFileSync(f, 'utf8')), R = u.replace('http', 'ws') + '/live/IQ-BG?v=k2', open = () => new Promise(r => { const w = new WebSocket(R); w.once('message', d => r([w, JSON.parse(d)])); });
+const W = [(await open())[0], (await open())[0]], end = Date.now() + min * 60000; while (Date.now() < end) { for (const w of W) for (let i = 0; i < K.length; i += 20) w.send(JSON.stringify({ t: 'spd', s: K.slice(i, i + 20).map(k => [k, 9]) })); await new Promise(r => setTimeout(r, 15000)); }
+const [, m] = await open(); console.log('live', m.s.length, 'usual', m.h.length, 'of', K.length, m.h.slice(0, 2)); process.exit();

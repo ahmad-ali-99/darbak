@@ -5,5 +5,5 @@ const T=Date.now();await p.goto('http://127.0.0.1:4173/');await p.waitForFunctio
 await p.click('[data-a=find]');await p.fill('#q','صيدلية قرب المنصور');await p.waitForTimeout(1500);await p.screenshot({path:'/tmp/shots/2.png'});
 await p.fill('#q','ساحه التحرير');await p.waitForTimeout(900);console.log(await p.$$eval('.row',r=>r.slice(0,4).map(x=>x.innerText.replace(/\n/g,' | '))));
 await p.click('.row');await p.waitForTimeout(3000);await p.screenshot({path:'/tmp/shots/3.png'});
-await p.click('[data-a=go]');await p.waitForSelector('.opt',{timeout:20000});await p.waitForTimeout(3000);await p.screenshot({path:'/tmp/shots/4.png'});
+await p.click('[data-a=go]');await p.waitForSelector('.card',{timeout:20000});await p.waitForTimeout(3000);await p.screenshot({path:'/tmp/shots/4.png'});
 await b.close()})().catch(e=>{console.log(e);process.exit(1)})

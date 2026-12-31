@@ -22,7 +22,9 @@ pub struct Engine {
     region: HashMap<u32, (u32, u32)>, // region -> (first edge, count)
     raw_turns: Vec<(u32, u32, u32)>, bans: HashSet<(u32, u32)>,
     adj_off: Vec<u32>, adj: Vec<u32>, grid: Vec<(u64, u32)>, dirty: bool,
-    pub live: HashMap<u32, f32>, pub blocked: HashSet<u32>, pub delay: HashMap<u32, f32>, pub avoid: u32,
+    // what the outside world says, by permanent road id; and the same resolved to the roads now in memory
+    said_live: HashMap<u32, f32>, said_block: HashSet<u32>, said_delay: HashMap<u32, f32>, ids: Vec<(u32, u32)>,
+    live: HashMap<u32, f32>, blocked: HashSet<u32>, delay: HashMap<u32, f32>, pub avoid: u32,
     ver: usize, g: Vec<f32>, from: Vec<u32>, stamp: Vec<u32>, cur: u32,
 }
 
@@ -95,8 +97,26 @@ impl Engine {
     }
 
     fn by_gid(&self, gid: u32) -> Option<u32> { let (s, n) = *self.region.get(&(gid >> 20))?; let k = gid & 0xfffff; if k < n { Some(s + k) } else { None } }
-    fn de_of(&self, key: u32) -> Option<u32> { Some(self.by_gid(key >> 1)? * 2 + (key & 1)) }
-    pub fn key(&self, de: u32) -> u32 { self.edges[(de / 2) as usize].gid << 1 | (de & 1) }
+    /// permanent id of a directed road: made of where it starts, bends and ends, so weekly map updates keep it
+    pub fn key(&self, de: u32) -> u32 {
+        let r = |p: (i32, i32)| ((p.0 + 5).div_euclid(10), (p.1 + 5).div_euclid(10)); let (a, b, c) = (r(self.pos[self.tail(de) as usize]), r(self.pos[self.head(de) as usize]), self.edges[(de / 2) as usize].len as i32 / 8);
+        let mut h = 0x811c9dc5u32; for v in [a.0, a.1, b.0, b.1, c] { for x in v.to_le_bytes() { h = (h ^ x as u32).wrapping_mul(0x01000193); } } h ^= h >> 15; h = h.wrapping_mul(0x2c1b3c6d); h ^ (h >> 12)
+    }
+    fn de_of(&mut self, key: u32) -> Option<u32> {
+        self.prepare(); if self.ids.is_empty() { self.ids = (0..self.edges.len() as u32 * 2).map(|d| (self.key(d), d)).collect(); self.ids.sort_unstable(); }
+        let i = self.ids.partition_point(|x| x.0 < key); self.ids.get(i).filter(|x| x.0 == key).map(|x| x.1)
+    }
+    pub fn opposite(&mut self, key: u32) -> Option<u32> { let d = self.de_of(key)?; Some(self.key(d ^ 1)) }
+    pub fn set_live(&mut self, k: u32, kph: f32) { let d = self.de_of(k); if kph > 0.0 { self.said_live.insert(k, kph); if let Some(d) = d { self.live.insert(d, kph); } } else { self.said_live.remove(&k); if let Some(d) = d { self.live.remove(&d); } } }
+    /// closes or reopens both directions
+    pub fn set_block(&mut self, k: u32, on: bool) { let d = self.de_of(k); if on { self.said_block.insert(k); if let Some(d) = d { self.blocked.extend([d, d ^ 1]); } } else { self.said_block.remove(&k); if let Some(d) = d { self.blocked.remove(&d); self.blocked.remove(&(d ^ 1)); } } }
+    pub fn set_delay(&mut self, k: u32, s: f32) { let d = self.de_of(k); if s > 0.0 { self.said_delay.insert(k, s); if let Some(d) = d { self.delay.insert(d, s); self.delay.insert(d ^ 1, s); } } else { self.said_delay.remove(&k); if let Some(d) = d { self.delay.remove(&d); self.delay.remove(&(d ^ 1)); } } }
+    pub fn clear(&mut self) { self.said_live.clear(); self.said_block.clear(); self.said_delay.clear(); self.live.clear(); self.blocked.clear(); self.delay.clear(); }
+    /// more roads were loaded: some known ids may now exist
+    fn resolve(&mut self) {
+        self.ids.clear(); if self.said_live.is_empty() && self.said_block.is_empty() && self.said_delay.is_empty() { return; }
+        for (k, v) in self.said_live.clone() { self.set_live(k, v); } for k in self.said_block.clone() { self.set_block(k, true); } for (k, v) in self.said_delay.clone() { self.set_delay(k, v); }
+    }
 
     fn prepare(&mut self) {
         if !self.dirty { return; }
@@ -136,7 +156,7 @@ impl Engine {
             }
         }
         self.bans = bans;
-        let m = self.edges.len() * 2; self.g = vec![0.0; m]; self.from = vec![0; m]; self.stamp = vec![0; m]; self.cur = 0;
+        let m = self.edges.len() * 2; self.g = vec![0.0; m]; self.from = vec![0; m]; self.stamp = vec![0; m]; self.cur = 0; self.resolve();
     }
 
     fn tail(&self, de: u32) -> u32 { let e = &self.edges[(de / 2) as usize]; if de & 1 == 0 { e.a } else { e.b } }
@@ -165,9 +185,8 @@ impl Engine {
     fn secs(&self, de: u32) -> f64 {
         let e = &self.edges[(de / 2) as usize]; let mut t = self.free_secs(de);
         if !self.live.is_empty() || !self.delay.is_empty() {
-            let k = self.key(de);
-            if let Some(v) = self.live.get(&k) { t = e.len as f64 / ((*v as f64).max(3.0) / 3.6).min(VMAX); }
-            if let Some(d) = self.delay.get(&k) { t += *d as f64; }
+            if let Some(v) = self.live.get(&de) { t = e.len as f64 / ((*v as f64).max(3.0) / 3.6).min(VMAX); }
+            if let Some(d) = self.delay.get(&de) { t += *d as f64; }
         }
         t
     }
@@ -231,7 +250,7 @@ impl Engine {
         let (eo, ed) = (self.edges[o.edge as usize], self.edges[d.edge as usize]);
         let est = |s: &Self, v: u32| (dist(ll(s.pos[v as usize]), goal) / VMAX) as f32;
         let mult = |de: u32| if pen.contains(&(de / 2)) { 1.5 } else { 1.0 };
-        let blocked = |s: &Self, de: u32| !s.blocked.is_empty() && s.blocked.contains(&s.key(de));
+        let blocked = |s: &Self, de: u32| !s.blocked.is_empty() && s.blocked.contains(&de);
         let mut best = (f32::MAX, NONE, NONE); // total, last de before goal edge, goal de
         for dir in 0..2u32 {
             if !okdir(&eo, dir) { continue; }
@@ -381,7 +400,7 @@ impl Engine {
         format!("{}\t{:.1}\t{:.6}\t{:.6}\t{:.0}\t{:.0}\t{}\t{}", self.key(de), s.dist, s.x, s.y, b, e.len as f64 / self.free_secs(de) * 3.6, if e.flags & 128 != 0 { e.kph } else { 0 }, self.names[e.name as usize].replace('\t', " · "))
     }
     /// geometry + free-flow speed of a road key, for painting live traffic
-    pub fn shape(&self, key: u32) -> String {
+    pub fn shape(&mut self, key: u32) -> String {
         let Some(de) = self.de_of(key) else { return String::new() }; let e = self.edges[(de / 2) as usize];
         let mut s = format!("{:.0};{}", e.len as f64 / self.free_secs(de) * 3.6, e.class); for p in self.points(de) { let _ = write!(s, ";{},{}", p.0, p.1); } s
     }

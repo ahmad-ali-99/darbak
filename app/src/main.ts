@@ -81,7 +81,7 @@ let hits: Hit[] = [], ask = 0;
 const Rec = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition, mic = !!Rec && !native;
 function listen(done: (t: string) => void) { const q = new Rec(); q.lang = 'ar-IQ'; q.onresult = (e: any) => done(e.results[0][0].transcript); q.onerror = (e: any) => toast(e.error === 'not-allowed' ? 'إذن الميكروفون غير مفعّل' : 'لم نسمعك جيدًا، حاول مجددًا'); q.start(); toast('تحدّث الآن'); }
 function find(q: string, then: (s: Spot) => void = pick, hint = 'مكان، شارع، أو «صيدلية قرب جامع»') {
-  const back = () => then === pick ? home() : showRoutes(false);
+  const back = () => track ? tripPlan() : then === pick ? home() : routes.length ? showRoutes(false) : home();
   panel(`<div class="sheet full"><label class="bar">${icon('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="بحث" placeholder="${hint}">${mic ? `<button data-a="mic" aria-label="بحث بالصوت">${icon('mic')}</button>` : ''}<button data-a="back" aria-label="رجوع">${icon('x')}</button></label><div class="list" aria-live="polite"></div></div>`,
     { back, mic: () => listen(t => { i.value = t; run(); }), hit: b => { const r = hits[+b.dataset.i!]; then({ n: r.n, x: r.x, y: r.y, c: cats[r.c], ph: r.ph, hrs: r.hrs }); }, old: b => then([...S.saved, ...S.recent][+b.dataset.i!]) }, 'over');
   const i = $('#q') as HTMLInputElement, l = $('.list', ui); i.value = q; i.focus();
@@ -100,10 +100,10 @@ let sel: Spot | null = null, selMark: Marker | null = null;
 function flag(s: Spot) { selMark?.remove(); const e = document.createElement('div'); e.className = 'dest'; e.innerHTML = icon('pin'); selMark = new Marker({ element: e, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([s.x, s.y]).addTo(map); }
 async function pick(s: Spot) {
   sel = s; follow = false; flag(s); fly({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.5), pitch: S.three ? 45 : 0, duration: 900 });
-  const draw = () => { const k = S.saved.some(q => same(q, s)); panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>${h(s.n)}</h2><p>${h([s.c && CAT[s.c], s.sub, s.hrs && hours(s.hrs), me && kmt(Math.hypot((s.x - me.x) * .84, s.y - me.y) * 111195) + ' منك'].filter(Boolean).join(' · '))}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
-    <div class="acts"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button><button class="btn" data-a="save" aria-pressed="${k}">${icon('star')}${k ? 'محفوظ' : 'حفظ'}</button></div>
-    <div class="chips">${s.ph ? `<a class="chip" style="color:inherit;text-decoration:none" href="tel:${h(s.ph.replace(/[^+\d]/g, ''))}">${icon('phone')}اتصال</a>` : ''}<button class="chip" data-a="share">${icon('share')}مشاركة</button><button class="chip" data-a="home">${icon('home')}تعيين كمنزل</button><button class="chip" data-a="work">${icon('work')}تعيين كعمل</button><button class="chip" data-a="fix">${icon('edit')}تصحيح أو إضافة</button></div></div></div>`,
-    { x: home, go: plan, save: () => { S.saved = k ? S.saved.filter(q => !same(q, s)) : [s, ...S.saved]; save(); draw(); }, home: () => { S.home = s; save(); toast('تم حفظ المنزل'); }, work: () => { S.work = s; save(); toast('تم حفظ مكان العمل'); }, share: () => share(s), fix: () => correct(s) }, 'place'); };
+  let more = false; const draw = () => { const k = S.saved.some(q => same(q, s)); panel(`<div class="dock"><div class="sheet slim"><div class="hd"><div><h2>${h(s.n)}</h2><p class="one">${h([s.c && CAT[s.c], s.sub, s.hrs && hours(s.hrs), me && kmt(Math.hypot((s.x - me.x) * .84, s.y - me.y) * 111195) + ' منك'].filter(Boolean).join(' · '))}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
+    <div class="tools"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button><button class="tool ${k ? 'on' : ''}" data-a="save" aria-pressed="${k}">${icon('star')}${k ? 'محفوظ' : 'حفظ'}</button><button class="tool" data-a="share">${icon('share')}مشاركة</button><button class="tool" data-a="more" aria-expanded="${more}">${icon('plus')}المزيد</button></div>
+    ${more ? `<div class="chips">${s.ph ? `<a class="chip" style="color:inherit;text-decoration:none" href="tel:${h(s.ph.replace(/[^+\d]/g, ''))}">${icon('phone')}اتصال</a>` : ''}<button class="chip" data-a="home">${icon('home')}تعيين كمنزل</button><button class="chip" data-a="work">${icon('work')}تعيين كعمل</button><button class="chip" data-a="fix">${icon('edit')}تصحيح أو إضافة</button></div>` : ''}</div></div>`,
+    { x: home, go: plan, more: () => { more = !more; draw(); }, save: () => { S.saved = k ? S.saved.filter(q => !same(q, s)) : [s, ...S.saved]; save(); draw(); }, home: () => { S.home = s; save(); toast('تم حفظ المنزل'); }, work: () => { S.work = s; save(); toast('تم حفظ مكان العمل'); }, share: () => share(s), fix: () => correct(s) }, 'place'); };
   draw(); if (!s.sub) { const a = await call('around', { x: s.x, y: s.y }); s.sub = [a.mark && a.mark !== s.n ? `قرب ${a.mark}` : '', a.area !== s.n ? a.area : '', a.town].filter((v, i, l) => v && l.indexOf(v) === i).join('، '); if (sel === s && screen === 'place') draw(); }
 }
 async function share(s: Spot) { const u = `${location.origin}${location.pathname}#p=${s.y.toFixed(5)},${s.x.toFixed(5)},${encodeURIComponent(s.n)}`; if (navigator.share) await navigator.share({ title: s.n, url: u }).catch(() => {}); else { await navigator.clipboard.writeText(u); toast('تم نسخ الرابط'); } }
@@ -115,7 +115,20 @@ function correct(s: Spot) {
 // ---------- routes ----------
 let routes: Route[] = [], chosen = 0, stops: Spot[] = [], stopM: Marker[] = [];
 function stopMarks() { stopM.forEach(m => m.remove()); stopM = stops.map((s, i) => { const e = document.createElement('div'); e.className = 'stopm'; e.textContent = String(i + 1); return new Marker({ element: e, opacityWhenCovered: '1' }).setLngLat([s.x, s.y]).addTo(map); }); }
-async function addStop(s: Spot) { stops.push(s); stopMarks(); if (track) { await reroute('off'); navUI(); toast(`أضيف توقف: ${s.n}`); } else await plan(); }
+async function addStop(s: Spot) { stops.push(s); stopMarks(); await replan(`أضيف توقف: ${s.n}`, () => { stops = stops.filter(q => q !== s); }); }
+/** recalculate after the trip itself changed; if no road works, put things back and say so */
+async function replan(done: string, undo: () => void) {
+  if (!track) return plan(); for (let i = 0; i < 60 && busy; i++) await new Promise(r => setTimeout(r, 100));
+  const ok = await reroute('off', true); if (!ok) { undo(); stopMarks(); if (sel) flag(sel); } navUI(); toast(ok ? done : 'لا يوجد طريق مناسب، بقيت الرحلة كما هي');
+}
+async function setDest(s: Spot) { const old = sel; sel = s; flag(s); visited(s); if (track) await replan(`الوجهة الجديدة: ${s.n}`, () => { sel = old; }); else { routes = []; await plan(); } }
+/** every point of the trip in order: change, add, remove, or make any of them the final destination */
+function tripPlan() {
+  if (!sel) return; dropPassed(); const all = [...stops, sel], last = all.length - 1, back = () => track ? navUI() : showRoutes(false);
+  const apply = (l: Spot[], msg: string) => { const os = stops, od = sel; stops = l.slice(0, -1); sel = l[l.length - 1]; stopMarks(); flag(sel); replan(msg, () => { stops = os; sel = od; }); };
+  panel(`<div class="dock"><div class="sheet slim"><div class="hd"><div><h2>خطة الرحلة</h2></div><button class="cl" data-a="x" aria-label="رجوع">${icon('x')}</button></div><div class="pts">${all.map((q, i) => `<div class="pt"><i class="${i === last ? 'end' : ''}">${i === last ? icon('pin') : i + 1}</i><span><b>${h(q.n)}</b><small>${i === last ? 'الوجهة' : 'توقف'}</small></span>${i === last ? `<button class="tool" data-a="dest">${icon('edit')}تغيير</button>` : `<button class="tool" data-a="up" data-i="${i}" aria-label="اجعل ${h(q.n)} الوجهة الأخيرة">${icon('pin')}وجهة</button><button class="tool" data-a="del" data-i="${i}" aria-label="حذف ${h(q.n)}">${icon('del')}حذف</button>`}</div>`).join('')}</div><div class="acts"><button class="btn" data-a="add">${icon('plus')}إضافة توقف</button><button class="btn" data-a="way">${icon('fuel')}على الطريق</button></div></div></div>`,
+    { x: back, dest: () => find('', setDest, 'إلى أين تريد تغيير الوجهة؟'), add: () => find('', addStop, 'ابحث عن مكان التوقف'), way: () => onWay(), del: b => apply(all.filter((_, i) => i !== +b.dataset.i!), 'حُذف التوقف'), up: b => { const i = +b.dataset.i!; apply([...all.filter((_, k) => k !== i), all[i]], `الوجهة الأخيرة: ${all[i].n}`); } }, 'over');
+}
 /** places of one kind along the way, nearest to the road first */
 async function onWay(c = 'fuel') {
   const nav = !!track, line = track ? track.slice(track.s, track.len) : new Track(routes[chosen]).pts, back = () => nav ? navUI() : showRoutes(false); let l: Hit[] = [];
@@ -126,6 +139,7 @@ function options() {
   const sw = (b: number, t: string, s: string) => `<div class="set"><div class="m">${t}<small>${s}</small></div><button class="sw" role="switch" aria-checked="${!!(S.avoid & b)}" aria-label="${t}" data-a="t" data-b="${b}"></button></div>`;
   panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>خيارات الطريق</h2></div></div>${sw(1, 'تجنّب الطرق السريعة', 'يفضّل الشوارع داخل المدينة')}${sw(2, 'تجنّب الأزقة الضيقة', 'يفضّل الشوارع الواسعة')}<div class="acts"><button class="btn go" data-a="ok">تم</button></div></div></div>`, { t: b => { S.avoid ^= +b.dataset.b!; save(); call('avoid', S.avoid); options(); }, ok: () => plan() }, 'over');
 }
+const typical = new Map<number, number>(); // usual speed of a road at this hour, learned from past trips
 const speedOf = new Map<number, [number, number]>(); // live road speeds: key -> [kph, cars]
 function segs(r: Route, t = new Track(r), from = 0, to = Infinity) { // colour stretches with live slowdowns
   const o: any[] = []; r.e.forEach((e, i) => { const v = speedOf.get(e[0]); if (!v || !r.free) return; const len = (t.edgeAt[i + 1] ?? t.len) - t.edgeAt[i], l = level(v[0], (freeOf.get(e[0]) ?? e[3])), a = Math.max(from, t.edgeAt[i]), b = Math.min(to, t.edgeAt[i] + len); if (l && b - a > 1) o.push(LINE(t.slice(a, b), { k: 'seg', l })); }); return o;
@@ -144,9 +158,13 @@ async function plan() {
 function bar(r: Route) { const t = new Track(r); let k = 0; const o = r.e.map((e, i) => { const v = speedOf.get(e[0]), len = (t.edgeAt[i + 1] ?? t.len) - t.edgeAt[i]; if (v) k += len; return [len, v ? level(v[0], freeOf.get(e[0]) ?? e[3]) : -1]; }); const C = ['#1fb56f', '#ffb020', '#f2503b', '#8f1230'], m: number[][] = []; for (const q of o) { const l = m[m.length - 1]; if (l && l[1] === q[1]) l[0] += q[0]; else m.push([...q]); } return { html: `<span class="tl">${m.map(q => `<i style="flex:${Math.max(1, q[0])};background:${C[q[1]] ?? 'var(--line)'}"></i>`).join('')}</span>`, known: t.len ? k / t.len : 0 }; }
 function showRoutes(fit: boolean) {
   const s = sel!; if (!routes.length) return;
-  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>إلى ${h(s.n)}</h2>${stops.length ? `<p>مرورًا بـ ${stops.map(q => h(q.n)).join('، ')}</p>` : ''}</div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div role="radiogroup" aria-label="الطرق">${routes.map((r, i) => { const via = [...r.s].filter(q => q.n).sort((a, b) => b.d - a.d)[0], b = bar(r); return `<button class="opt" role="radio" aria-checked="${i === chosen}" data-a="opt" data-i="${i}"><span class="h"><b>${mins(r.t)}</b><span>${kmt(r.d)}</span></span>${b.html}<em>${h([via && `عبر ${via.n.split('\t').filter(Boolean)[0]}`, b.known > .05 ? `بيانات مرور مباشرة على ${Math.round(b.known * 100)}% من الطريق` : 'لا تتوفر بيانات مرور لهذا الطريق حاليًا', reportsOn(r) ? `${count(reportsOn(r))} على الطريق` : ''].filter(Boolean).join(' · '))}</em></button>`; }).join('')}</div><div class="acts"><button class="btn go" data-a="go">${icon('follow')}ابدأ الملاحة</button><button class="btn" data-a="steps">الخطوات</button></div><div class="chips"><button class="chip" data-a="stop">${icon('plus')}إضافة توقف</button><button class="chip" data-a="way">${icon('fuel')}على الطريق</button><button class="chip" data-a="opt2" aria-pressed="${!!S.avoid}">${icon('layers')}خيارات</button>${stops.length ? `<button class="chip" data-a="clr">${icon('x')}إلغاء التوقفات</button>` : ''}</div></div></div>`,
-    { x: () => pick(s), opt: b => { chosen = +b.dataset.i!; showRoutes(false); }, go: begin, stop: () => find('', addStop, 'ابحث عن مكان التوقف'), way: () => onWay(), opt2: options, clr: () => { stops = []; stopMarks(); plan(); }, steps: () => steps(routes[chosen]) }, 'routes');
-  drawRoutes(); if (fit) requestAnimationFrame(() => { const a = routes.flatMap(r => new Track(r).pts), X = a.map(p => p[0]), Y = a.map(p => p[1]); map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: { top: 70, left: 40, right: 40, bottom: 40 }, pitch: 0, bearing: 0, duration: 900, maxZoom: 16 }); });
+  const cur = routes[chosen], cb = bar(cur), rep = reportsOn(cur), learned = cur.e.some(e => typical.has(e[0]) && !speedOf.has(e[0]));
+  panel(`<div class="dock"><div class="sheet slim"><div class="hd"><button class="to" data-a="plan"><h2>${h(s.n)}</h2>${stops.length ? `<p class="one">مرورًا بـ ${stops.map(q => h(q.n)).join('، ')}</p>` : ''}</button><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
+  <div class="cards" role="radiogroup" aria-label="الطرق">${routes.map((r, i) => { const via = [...r.s].filter(q => q.n && q.k !== 'stop').sort((a, b) => b.d - a.d)[0]; return `<button class="card" role="radio" aria-checked="${i === chosen}" data-a="opt" data-i="${i}"><b>${mins(r.t)}</b><span>${kmt(r.d)}${i === 0 && routes.length > 1 ? ' · الأسرع' : ''}</span><small>${h(via ? `عبر ${via.n.split('\t').filter(Boolean)[0]}` : '')}</small></button>`; }).join('')}</div>
+  <p class="note">${h([cb.known > .05 ? `مرور مباشر على ${Math.round(cb.known * 100)}% من الطريق` : learned ? 'الوقت حسب زحمة هذه الساعة المعتادة' : 'الوقت دون احتساب الزحمة، لا بيانات بعد', rep ? `${count(rep)} على الطريق` : ''].filter(Boolean).join(' · '))}</p>
+  <div class="tools"><button class="btn go" data-a="go">${icon('follow')}ابدأ</button><button class="tool" data-a="plan">${icon('plus')}توقف</button><button class="tool" data-a="way">${icon('fuel')}بالطريق</button><button class="tool" data-a="steps">${icon('layers')}الخطوات</button><button class="tool ${S.avoid ? 'on' : ''}" data-a="opt2">${icon('edit')}خيارات</button></div></div></div>`,
+    { x: () => pick(s), opt: b => { chosen = +b.dataset.i!; showRoutes(false); }, go: begin, plan: tripPlan, way: () => onWay(), opt2: options, steps: () => steps(routes[chosen]) }, 'routes');
+  drawRoutes(); if (fit) requestAnimationFrame(() => { const a = routes.flatMap(r => new Track(r).pts), X = a.map(p => p[0]), Y = a.map(p => p[1]); map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: { top: 80, left: 36, right: 36, bottom: 30 }, pitch: 0, bearing: 0, duration: 900, maxZoom: 16 }); });
 }
 const MI = (k: string) => 'm-' + k;
 function steps(r: Route) { panel(`<div class="sheet full"><div class="hd"><div><h2>خطوات الطريق</h2></div><button class="cl" data-a="x" aria-label="رجوع">${icon('x')}</button></div><div class="list">${r.s.map(s => `<div class="row"><span class="b">${icon(MI(s.k))}</span><span class="m"><b style="white-space:normal">${h(step(s))}</b></span><span class="d">${s.d ? kmt(s.d) : ''}</span></div>`).join('')}</div></div>`, { x: () => showRoutes(false) }, 'over'); }
@@ -171,8 +189,8 @@ function stopNav(done = false) {
   panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>وصلت إلى ${h(end?.n ?? 'وجهتك')}</h2><p>حفظنا مكان سيارتك في الشاشة الرئيسية.</p></div></div><div class="sum"><div><b>${mins(sec)}</b><small>المدة</small></div><div><b>${kmt(trip.m)}</b><small>المسافة</small></div><div><b>${Math.round(trip.m / sec * 3.6)}</b><small>متوسط السرعة كم/س</small></div><div><b>${Math.round(trip.max * 3.6)}</b><small>أعلى سرعة كم/س</small></div></div><div class="acts"><button class="btn go" data-a="ok">تم</button></div></div></div>`, { ok: home }, 'over');
 }
 function navUI() {
-  panel(`<div class="turn" aria-live="off"></div><div class="dock"><div class="lim" hidden></div><div class="sp" hidden><b></b><small>كم/س</small></div><div class="fabs">${fab('voice', S.voice ? 'voice' : 'mute', S.voice ? 'كتم الصوت' : 'تشغيل الصوت', S.voice)}${fab('way', 'fuel', 'أماكن على الطريق')}${follow ? '' : fab('re', 'follow', 'العودة إلى موقعي', true)}</div><div class="hz" hidden></div><button class="rep" data-a="rep">${icon('report')}إبلاغ</button><div class="sheet home"><div class="eta"><div class="m"><b></b><p></p></div><button class="btn warn" style="flex:none" data-a="end">إنهاء</button></div></div></div>`,
-    { end: () => stopNav(), way: () => onWay(), rep: reportSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); navUI(); } }, 'nav'); tick();
+  panel(`<div class="turn" aria-live="off"></div><div class="dock"><div class="lim" hidden></div><div class="sp" hidden><b></b><small>كم/س</small></div><div class="fabs">${fab('voice', S.voice ? 'voice' : 'mute', S.voice ? 'كتم الصوت' : 'تشغيل الصوت', S.voice)}${fab('way', 'fuel', 'أماكن على الطريق')}${follow ? '' : fab('re', 'follow', 'العودة إلى موقعي', true)}</div><div class="hz" hidden></div><button class="rep" data-a="rep">${icon('report')}إبلاغ</button><div class="sheet home"><div class="eta"><button class="m" data-a="plan" aria-label="خطة الرحلة"><b></b><p></p></button><button class="tool" data-a="plan">${icon('edit')}الوجهة</button><button class="btn warn" style="flex:none" data-a="end">إنهاء</button></div></div></div>`,
+    { end: () => stopNav(), plan: tripPlan, way: () => onWay(), rep: reportSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); navUI(); } }, 'nav'); tick();
 }
 /** only the kilometre under the wheels is redrawn as we move; the rest of the route stays still */
 let chunk = -1; const CH = 1000;
@@ -200,17 +218,20 @@ function announce() {
   // each manoeuvre has three moments: early, near, now. Never repeat one, never go back to an earlier one.
   const c = cues(v); for (let b = 2; b >= 0; b--) if (d <= c[b]) { const id = `${t.stepAt[n] | 0}:`; if (said.has(id + b)) return; for (let k = 0; k <= b; k++) said.add(id + k); if (S.voice) speak(d < 40 ? step(s) : s.k === 'arrive' ? `تصل إلى وجهتك بعد ${kmt(d)}` : `بعد ${kmt(d)}، ${step(s)}`); return; }
 }
-async function reroute(why: 'off' | 'live') {
-  if (busy || !me || !sel || !track) return; busy = true; const old = track, dest = sel; if (old.r.s.some(q => q.k === 'stop')) { const ahead = old.r.s.filter((q, i) => q.k === 'stop' && old.stepAt[i] > old.s + 30).length, had = old.r.s.filter(q => q.k === 'stop').length; stops.splice(0, had - ahead); stopMarks(); }
+/** forget stops we have already driven past */
+function dropPassed() { if (!track) return; const t = track, st = t.r.s.map((q, i) => [q, t.stepAt[i]] as const).filter(q => q[0].k === 'stop'), had = st.length, ahead = st.filter(q => q[1] > t.s + 30).length; if (had > ahead && had === stops.length) { stops.splice(0, had - ahead); stopMarks(); } else if (had > ahead) { const gone = new Set(st.filter(q => q[1] <= t.s + 30).map(q => q[0].n)); stops = stops.filter(q => !gone.has(q.n)); stopMarks(); } }
+async function reroute(why: 'off' | 'live', quiet = false): Promise<boolean> {
+  if (busy || !me || !sel || !track) return false; busy = true; dropPassed(); const old = track, dest = sel;
   try {
-    const f = me, [r] = await route([f.x, f.y], [dest.x, dest.y], f.h, 0, stops); if (track !== old) return;
-    if (why === 'off') { track = new Track(r); off = 0; shown = 0; said.clear(); track.project(f.x, f.y, f.h); if (S.voice) speak('تم تغيير المسار'); lookAhead(); drawNav(); tick(); }
+    const f = me, [r] = await route([f.x, f.y], [dest.x, dest.y], f.h, 0, stops); if (track !== old) return false;
+    if (why === 'off') { track = new Track(r); off = 0; shown = 0; said.clear(); track.project(f.x, f.y, f.h); if (S.voice && !quiet) speak('تم تغيير المسار'); lookAhead(); drawNav(true); tick(); }
     else {
       // what the current plan costs with today's speeds, against the new one
-      const now = old.left(), gain = now - r.t, blocked = [...reports.values()].some(q => q.k === 'closed' && q.up >= 2 && old.r.e.some((e, i) => e[0] === q.key && (old.edgeAt[i + 1] ?? old.len) > old.s));
+      const now = old.left(), gain = now - r.t, blocked = [...reports.values()].some(q => q.k === 'closed' && q.up >= 2 && old.r.e.some((e, i) => (e[0] === q.key || e[0] === q.opp) && (old.edgeAt[i + 1] ?? old.len) > old.s));
       if ((blocked || (gain > 120 && gain > now * .1)) && Date.now() - asked > 60000) { asked = Date.now(); if (S.voice) speak(blocked ? 'الطريق أمامك مغلق. وجدنا طريقًا بديلًا' : 'وجدنا طريقًا أسرع'); toast(blocked ? 'الطريق أمامك مغلق' : `يوجد طريق أسرع بـ ${mins(gain, true)}`, ['تغيير الطريق', () => { if (track === old) { track = new Track(r); shown = 0; said.clear(); lookAhead(); drawNav(); tick(); } }], 15000); }
     }
-  } catch { if (why === 'off') off = -4; } finally { busy = false; }
+    return true;
+  } catch { if (why === 'off') off = -4; return false; } finally { busy = false; }
 }
 /** One loop moves the arrow and the camera together, every frame, towards the latest fix. Nothing else may move either. */
 let pos: { x: number; y: number; b: number } | null = null, speed = 0, zoomTo = 17, camera = false, flying = 0;
@@ -275,29 +296,30 @@ async function onFix(f: geo.Fix) {
 }
 
 // ---------- live ----------
-const reports = new Map<string, live.Report & { room: string; m: Marker }>(), shapes = new Map<number, any>(), freeOf = new Map<number, number>(); let trafficTimer = 0, liveTimer = 0;
-const reportsOn = (r: Route) => { const k = new Set(r.e.map(e => e[0])); return [...reports.values()].filter(q => k.has(q.key)).length; };
+const reports = new Map<string, live.Report & { room: string; m: Marker; opp?: number }>(), shapes = new Map<number, any>(), freeOf = new Map<number, number>(); let trafficTimer = 0, liveTimer = 0;
+const reportsOn = (r: Route) => { const k = new Set(r.e.map(e => e[0])); return [...reports.values()].filter(q => k.has(q.key) || k.has(q.opp ?? 0)).length; };
 function rooms() { const c = map.getCenter(), ids = new Set([map.getZoom() > 7 ? regionAt(c.lng, c.lat)?.id : undefined, me ? regionAt(me.x, me.y)?.id : undefined]); ids.delete(undefined); live.watch([...ids] as string[]); }
 const roomAt = (x: number, y: number) => regionAt(x, y)?.id ?? '';
-async function effect(r: live.Report, on: boolean) { // a closure needs two people before it changes anyone's route
-  await graph().catch(() => {}); const g = regionAt(r.x, r.y); if (g) await graph(g).catch(() => {});
-  if (r.k === 'closed') { const b = on && r.up >= 2; await call('block', r.key, b); await call('block', r.key ^ 1, b); } else if (r.k === 'accident' || r.k === 'checkpoint' || r.k === 'jam' || r.k === 'water') await call('delay', r.key, on ? Math.min(r.up, 4) * (r.k === 'accident' ? 90 : 60) : 0);
-  touched([r.key, r.key ^ 1]);
+async function effect(r: live.Report & { opp?: number }, on: boolean) { // a closure needs two people before it changes anyone's route
+  await graph().catch(() => {}); const g = regionAt(r.x, r.y); if (g) await graph(g).catch(() => {}); if (r.opp === undefined) r.opp = await call('opposite', r.key).catch(() => 0);
+  if (r.k === 'closed') { const b = on && r.up >= 2; await call('block', r.key, b); } else if (r.k === 'accident' || r.k === 'checkpoint' || r.k === 'jam' || r.k === 'water') await call('delay', r.key, on ? Math.min(r.up, 4) * (r.k === 'accident' ? 90 : 60) : 0);
+  touched([r.key, r.opp ?? 0]);
 }
 function touched(keys: number[]) { if (track) { const t = track, k = new Set(keys); if (t.r.e.some((e, i) => k.has(e[0]) && (t.edgeAt[i + 1] ?? t.len) > t.s)) { clearTimeout(liveTimer); liveTimer = window.setTimeout(() => reroute('live'), 800); } } else if (screen === 'routes') { clearTimeout(liveTimer); liveTimer = window.setTimeout(async () => { if (screen !== 'routes' || !me || !sel) return; const s = sel, r = await route([me.x, me.y], [s.x, s.y], -1, 2, stops).catch(() => null); if (r && screen === 'routes' && sel === s) { routes = r; chosen = Math.min(chosen, r.length - 1); showRoutes(false); } }, 1500); } }
 live.on.report = (r, fresh) => {
   reports.get(r.id)?.m.remove(); const e = document.createElement('button'); e.className = `rp ${r.up < 2 ? 'un' : ''} ${fresh ? 'new' : ''}`; e.style.setProperty('--c', RC[r.k]); e.innerHTML = icon(r.k); e.setAttribute('aria-label', KIND[r.k]); e.onclick = v => { v.stopPropagation(); showReport(r.id); };
-  reports.set(r.id, { ...r, room: roomAt(r.x, r.y), m: new Marker({ element: e, opacityWhenCovered: '1' }).setLngLat([r.x, r.y]).addTo(map) }); effect(r, true); liveTag();
-  if (fresh && track) { const t = track, i = t.r.e.findIndex((q, j) => q[0] === r.key && t.edgeAt[j] > t.s); if (i >= 0) { const m = `${KIND[r.k]} أمامك بعد ${kmt(t.edgeAt[i] - t.s)}`; toast(m); if (S.voice) speak(m); } }
+  reports.set(r.id, { ...r, room: roomAt(r.x, r.y), m: new Marker({ element: e, opacityWhenCovered: '1' }).setLngLat([r.x, r.y]).addTo(map) }); const mine = reports.get(r.id)!; liveTag();
+  effect(mine, true).then(() => { if (fresh && track) { const t = track, i = t.r.e.findIndex((q, j) => (q[0] === r.key || q[0] === mine.opp) && t.edgeAt[j] > t.s); if (i >= 0) { const m = `${KIND[r.k]} أمامك بعد ${kmt(t.edgeAt[i] - t.s)}`; toast(m); if (S.voice) speak(m); } } });
 };
 live.on.gone = id => { const r = reports.get(id); if (!r) return; r.m.remove(); reports.delete(id); effect(r, false); liveTag(); };
-live.on.fade = room => { const g = index.regions.find(q => q.id === room)?.i; const ks = [...speedOf.keys()].filter(k => roomOf.get(k) === room || (k >>> 21) === g); if (ks.length) live.on.speeds(ks.map(k => [k, -1, 0])); };
+live.on.fade = room => { const ks = [...speedOf.keys()].filter(k => roomOf.get(k) === room); if (ks.length) live.on.speeds(ks.map(k => [k, -1, 0]), room); };
 live.on.reset = room => { for (const r of [...reports.values()]) if (r.room === room) live.on.gone(r.id); live.on.fade(room); };
+live.on.usual = l => { if (!l.length) return; for (const [k, v] of l) typical.set(k, Math.max(v, 3)); call('live', l.filter(q => !speedOf.has(q[0])).map(q => [q[0], Math.max(q[1], 3)])); touched(l.map(q => q[0])); };
 live.on.state = liveTag; const roomOf = new Map<number, string>();
-live.on.speeds = async s => {
-  if (!s.length) return; await graph().catch(() => {}); for (const g of new Set(s.map(q => q[0] >>> 21))) { const r = index.regions.find(q => q.i === g); if (r) await graph(r).catch(() => {}); }
-  const need = s.filter(q => q[1] >= 0 && !shapes.has(q[0])).map(q => q[0]); if (need.length) for (const g of await call('shapes', need)) if (g) { shapes.set(g.k, g); freeOf.set(g.k, g.free); const r = roomAt(g.g[0][0], g.g[0][1]); roomOf.set(g.k, r); }
-  for (const [k, v, n] of s) if (v < 0) speedOf.delete(k); else speedOf.set(k, [v, n]); call('live', s.map(q => [q[0], q[1] < 0 ? 0 : Math.max(q[1], 3)]));
+live.on.speeds = async (s, room) => {
+  if (!s.length) return; await graph().catch(() => {}); { const r = index.regions.find(q => q.id === room); if (r) await graph(r).catch(() => {}); for (const q of s) roomOf.set(q[0], room); }
+  const need = s.filter(q => q[1] >= 0 && !shapes.has(q[0])).map(q => q[0]); if (need.length) for (const g of await call('shapes', need)) if (g) { shapes.set(g.k, g); freeOf.set(g.k, g.free); }
+  for (const [k, v, n] of s) if (v < 0) speedOf.delete(k); else speedOf.set(k, [v, n]); call('live', s.map(q => [q[0], q[1] < 0 ? typical.get(q[0]) ?? 0 : Math.max(q[1], 3)]));
   clearTimeout(trafficTimer); trafficTimer = window.setTimeout(() => { drawTraffic(); drawRoutes(); }, 120); touched(s.map(q => q[0]));
 };
 let hazT = 0;
@@ -378,7 +400,7 @@ async function boot() {
   loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); loading.then(drawHaz).then(loadNear).then(sweep).catch(() => {});
   if (CAR) return initCar();
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
-  setInterval(() => { if (!document.hidden) { if (!track) paint(); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);
+  setInterval(() => { if (!document.hidden) { if (!track) paint(); else if (speedOf.size || typical.size || reports.size) reroute('live'); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);
   if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; const born = Date.now(); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track && Date.now() - born < 20000 && screen === 'home') return location.reload(); /* just opened: switch to the new version by itself */ if (had && !track) toast('تتوفر نسخة أحدث', ['فتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
 }
 boot();

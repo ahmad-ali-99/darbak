@@ -8,8 +8,8 @@ fn main() {
     for i in 0..n - 1 {
         let m = ((g[2 * i] + g[2 * i + 2]) / 2e6, (g[2 * i + 1] + g[2 * i + 3]) / 2e6); tot += 1;
         let k: u32 = e.matched(m.0, m.1, -1.0).split('\t').next().unwrap().parse().unwrap();
-        let on = |r: &str, k: u32| r.contains(&format!("[{k},")); if on(&r, k) || on(&r, k ^ 1) { hit += 1; }
-        e.blocked.insert(k); e.blocked.insert(k ^ 1); let q = e.route(o, d, -1.0, 0); if !on(&q, k) && !on(&q, k ^ 1) { avoid += 1; } e.blocked.clear();
+        let on = |r: &str, k: u32| r.contains(&format!("[{k},")); let o2 = e.opposite(k).unwrap(); if on(&r, k) || on(&r, o2) { hit += 1; }
+        e.set_block(k, true); let q = e.route(o, d, -1.0, 0); if !on(&q, k) && !on(&q, o2) { avoid += 1; } e.set_block(k, false);
     }
     println!("{tot} points: matched on route {hit}, avoided when closed {avoid}");
 }

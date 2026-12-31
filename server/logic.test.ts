@@ -1,4 +1,4 @@
-import { test } from 'node:test'; import assert from 'node:assert/strict'; import { check, Limit, Speeds, TTL, twin, vote, type Report } from './logic';
+import { test } from 'node:test'; import assert from 'node:assert/strict'; import { check, Limit, slot, Speeds, Usual, TTL, twin, vote, type Report } from './logic';
 const R = (o: Partial<Report> = {}): Report => ({ id: 'a', k: 'accident', x: 44.4, y: 33.3, key: 1, at: 0, exp: TTL.accident, up: 1, down: 0, ...o });
 test('rejects junk and places outside Iraq', () => { assert(check({ k: 'jam', x: 44, y: 33, key: 5 })); for (const m of [null, { k: 'police', x: 44, y: 33, key: 5 }, { k: 'jam', x: 10, y: 33, key: 5 }, { k: 'jam', x: 44, y: 33, key: -1 }, { k: 'constructor', x: 44, y: 33, key: 1 }, { k: 'jam', x: NaN, y: 33, key: 1 }]) assert(!check(m)); });
 test('nearby same-kind report is a confirmation', () => { assert(twin([R()], { k: 'accident', x: 44.401, y: 33.3 })); assert(!twin([R()], { k: 'jam', x: 44.4, y: 33.3 })); assert(!twin([R()], { k: 'accident', x: 44.41, y: 33.3 })); });
@@ -6,3 +6,6 @@ test('votes extend, shorten and remove', () => { const r = R(); assert(vote(r, t
 test('speed hidden until two phones agree, then expires', () => { const s = new Speeds(2, 1000); s.add('a', [[7, 20]], 0); assert.deepEqual(s.diff(1), []); s.add('a', [[7, 20]], 2); assert.deepEqual(s.diff(3), []); s.add('b', [[7, 30]], 4); assert.deepEqual(s.diff(5), [[7, 25, 2]]); assert.deepEqual(s.diff(6), []); assert.deepEqual(s.diff(5000), [[7, -1, 0]]); assert.equal(s.size, 0); });
 test('bad speed samples ignored', () => { const s = new Speeds(1); s.add('a', [[1, 999], [2, -4], ['x', 3], null, [3.5, 1]] as any, 0); assert.deepEqual(s.diff(1), []); });
 test('rate limit', () => { const l = new Limit(2, 100); assert(l.ok('a', 0) && l.ok('a', 1) && !l.ok('a', 2) && l.ok('a', 150)); });
+
+test('hour slots follow Baghdad and its weekend', () => { assert.equal(slot(Date.UTC(2027, 0, 3, 5)), 8); assert.equal(slot(Date.UTC(2027, 0, 1, 5)), 32); assert.equal(slot(Date.UTC(2026, 11, 31, 22)), 25); });
+test('usual speeds average, stay capped and are drained once', () => { const u = new Usual(), t = Date.UTC(2027, 0, 3, 5); u.see(7, 20, t); u.see(7, 40, t); assert.deepEqual(u.drain(() => undefined), [[8, 7, 30, 2]]); assert.equal(u.size, 0); u.see(7, 10, t); assert.deepEqual(u.drain(() => [30, 500]), [[8, 7, 29.7, 60]]); });

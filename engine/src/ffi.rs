@@ -14,9 +14,11 @@ fn put(s: String) -> u32 { let mut o = OUT.lock().unwrap(); *o = s; o.len() as u
 #[no_mangle] pub extern "C" fn route(ox: f64, oy: f64, dx: f64, dy: f64, heading: f64, alts: u32) -> u32 { put(with(|e| e.route((ox, oy), (dx, dy), heading, alts as usize))) }
 #[no_mangle] pub extern "C" fn matched(x: f64, y: f64, heading: f64) -> u32 { put(with(|e| e.matched(x, y, heading))) }
 #[no_mangle] pub extern "C" fn shape(key: u32) -> u32 { put(with(|e| e.shape(key))) }
-#[no_mangle] pub extern "C" fn live(key: u32, kph: f32) { with(|e| if kph > 0.0 { e.live.insert(key, kph); } else { e.live.remove(&key); }) }
-#[no_mangle] pub extern "C" fn block(key: u32, on: u32) { with(|e| if on > 0 { e.blocked.insert(key); } else { e.blocked.remove(&key); }) }
-#[no_mangle] pub extern "C" fn delay(key: u32, secs: f32) { with(|e| if secs > 0.0 { e.delay.insert(key, secs); } else { e.delay.remove(&key); }) }
+#[no_mangle] pub extern "C" fn live(key: u32, kph: f32) { with(|e| e.set_live(key, kph)) }
+#[no_mangle] pub extern "C" fn block(key: u32, on: u32) { with(|e| e.set_block(key, on > 0)) }
+#[no_mangle] pub extern "C" fn delay(key: u32, secs: f32) { with(|e| e.set_delay(key, secs)) }
+/// 0 = that road is not loaded
+#[no_mangle] pub extern "C" fn opposite(key: u32) -> u32 { with(|e| e.opposite(key).unwrap_or(0)) }
 /// bit 1: avoid motorways, bit 2: avoid narrow streets
 #[no_mangle] pub extern "C" fn avoid(bits: u32) { with(|e| e.avoid = bits) }
-#[no_mangle] pub extern "C" fn clear_live() { with(|e| { e.live.clear(); e.blocked.clear(); e.delay.clear(); }) }
+#[no_mangle] pub extern "C" fn clear_live() { with(|e| e.clear()) }

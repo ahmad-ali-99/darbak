@@ -3,8 +3,8 @@ const mk=async(lon,lat)=>{const c=await b.newContext({viewport:{width:390,height
 const U='http://127.0.0.1:4173/';const[ca,A]=await mk(44.4140,33.3245),[cb,B]=await mk(44.3400,33.3100),[cc,C]=await mk(44.4141,33.3246);
 await B.goto(U+'#p=33.3258,44.4137,x');await Promise.all([A.goto(U),C.goto(U)]);const live=p=>p.waitForFunction(()=>document.querySelector('.live.on'),null,{timeout:30000});await Promise.all([live(A),live(C)]);
 // B plans; find a road in the middle of its route and report from there with A and C
-await B.click('[data-a=go]');await B.waitForSelector('.opt',{timeout:30000});const main=()=>B.evaluate(()=>window.__map.getSource('route').serialize().data.features.find(f=>f.properties.k==='main').geometry.coordinates);
-await B.evaluate(()=>0);const g=await main();const i=Math.floor(g.length*.55);const m=[(g[i][0]+g[i+1][0])/2,(g[i][1]+g[i+1][1])/2];console.log('before',await B.$eval('.opt b',e=>e.innerText));
+await B.click('[data-a=go]');await B.waitForSelector('.card',{timeout:30000});const main=()=>B.evaluate(()=>window.__map.getSource('route').serialize().data.features.find(f=>f.properties.k==='main').geometry.coordinates);
+await B.evaluate(()=>0);const g=await main();const i=Math.floor(g.length*.55);const m=[(g[i][0]+g[i+1][0])/2,(g[i][1]+g[i+1][1])/2];console.log('before',await B.$eval('.card b',e=>e.innerText));
 await B.click('[data-a=go]');await B.waitForSelector('.turn');
 for(const c of[ca,cc])await c.setGeolocation({longitude:m[0],latitude:m[1],accuracy:6});for(let k=0;k<7;k++){for(const c of[ca,cc])await c.setGeolocation({longitude:m[0]+k*2e-6,latitude:m[1],accuracy:6});await A.waitForTimeout(900)}await A.click('[data-a=rep]');let t=Date.now();await A.click('[data-k=closed]');await B.waitForSelector('.rp',{timeout:10000});console.log('B sees unconfirmed report after',Date.now()-t,'ms; class',await B.$eval('.rp',e=>e.className));await B.waitForTimeout(1500);console.log('toast',await B.$eval('.toast',e=>e.innerText).catch(()=>'-'));
 await B.screenshot({path:'/tmp/shots/8.png'});
@@ -13,5 +13,5 @@ await B.screenshot({path:'/tmp/shots/9.png'});const old=JSON.stringify(m);await 
 // votes remove it
 for(const p of[A,C]){await p.evaluate(()=>document.querySelector('.rp').click());await p.waitForSelector('[data-a=n]');await p.click('[data-a=n]');}await B.waitForTimeout(700);console.log('pins left on B',await B.$$eval('.rp',r=>r.length));
 // offline
-await cb.setOffline(true);await B.click('[data-a=end]');await B.waitForTimeout(500);await B.click('[data-a=find]');await B.fill('#q','مطار بغداد');await B.waitForTimeout(900);console.log('offline search',await B.$eval('.row',e=>e.innerText.replace(/\n/g,' | ')));await B.click('.row');await B.waitForSelector('[data-a=go]');await B.click('[data-a=go]');await B.waitForSelector('.opt',{timeout:15000});console.log('offline route',await B.$eval('.opt b',e=>e.innerText));
+await cb.setOffline(true);await B.click('[data-a=end]');await B.waitForTimeout(500);await B.click('[data-a=find]');await B.fill('#q','مطار بغداد');await B.waitForTimeout(900);console.log('offline search',await B.$eval('.row',e=>e.innerText.replace(/\n/g,' | ')));await B.click('.row');await B.waitForSelector('[data-a=go]');await B.click('[data-a=go]');await B.waitForSelector('.card',{timeout:15000});console.log('offline route',await B.$eval('.card b',e=>e.innerText));
 await b.close()})().catch(e=>{console.log(String(e).slice(0,700));process.exit(1)})

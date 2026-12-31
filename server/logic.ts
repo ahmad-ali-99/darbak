@@ -4,7 +4,7 @@ const M = 60_000;
 export const TTL: Record<string, number> = { accident: 60 * M, closed: 240 * M, jam: 30 * M, checkpoint: 45 * M, hole: 7 * 1440 * M, water: 360 * M };
 export const metres = (ax: number, ay: number, bx: number, by: number) => Math.hypot((bx - ax) * Math.cos((ay + by) / 2 * Math.PI / 180), by - ay) * 111195;
 export function check(m: any): m is { k: string; x: number; y: number; key: number } {
-  return !!m && Object.hasOwn(TTL, m.k) && Number.isFinite(m.x) && Number.isFinite(m.y) && m.x > 38.7 && m.x < 48.8 && m.y > 29 && m.y < 37.5 && Number.isInteger(m.key) && m.key >= 0 && m.key < 2 ** 27;
+  return !!m && Object.hasOwn(TTL, m.k) && Number.isFinite(m.x) && Number.isFinite(m.y) && m.x > 38.7 && m.x < 48.8 && m.y > 29 && m.y < 37.5 && Number.isInteger(m.key) && m.key >= 0 && m.key < 2 ** 32;
 }
 /** same thing reported nearby = a confirmation, not a second pin */
 export const twin = (all: Iterable<Report>, m: { k: string; x: number; y: number }) => { for (const r of all) if (r.k === m.k && metres(r.x, r.y, m.x, m.y) < 150) return r; };
@@ -21,7 +21,7 @@ export class Speeds {
   add(who: string, s: unknown, now: number) {
     if (!Array.isArray(s)) return;
     for (const q of s.slice(0, 20)) {
-      if (!Array.isArray(q)) continue; const [k, v] = q; if (!Number.isInteger(k) || k < 0 || k >= 2 ** 27 || !(v >= 0 && v <= 180)) continue;
+      if (!Array.isArray(q)) continue; const [k, v] = q; if (!Number.isInteger(k) || k < 0 || k >= 2 ** 32 || !(v >= 0 && v <= 180)) continue;
       let e = this.m.get(k); if (!e) this.m.set(k, e = new Map()); const o = e.get(who); e.set(who, [o && now - o[1] < 60_000 ? o[0] * .4 + v * .6 : v, now]); this.dirty.add(k);
     }
   }
@@ -43,3 +43,16 @@ export class Speeds {
   get size() { return this.m.size; }
 }
 export class Limit { private m = new Map<string, number[]>(); constructor(private n: number, private per: number) {} ok(k: string, now: number) { const a = (this.m.get(k) ?? []).filter(t => now - t < this.per); if (a.length >= this.n) { this.m.set(k, a); return false; } a.push(now); this.m.set(k, a); if (this.m.size > 5000) this.m.clear(); return true; } }
+
+/** Baghdad hour, workday or weekend (Friday, Saturday): 48 slots */
+export const slot = (now: number) => { const d = new Date(now + 3 * 3600_000), w = d.getUTCDay(); return (w === 5 || w === 6 ? 24 : 0) + d.getUTCHours(); };
+/** Learns the usual speed of each road for each slot, only from speeds that were already public (two phones or more). */
+export class Usual {
+  private add = new Map<string, [number, number, number]>();
+  see(k: number, kph: number, now: number) { const s = slot(now), id = `${s}:${k}`, e = this.add.get(id); if (e) { e[1] += kph; e[2]++; } else this.add.set(id, [k, kph, 1]); }
+  /** merged rows to store, then forget: [slot, key, average, weight]; weight is capped so old habits fade */
+  drain(old: (slot: number, key: number) => [number, number] | undefined, cap = 60): [number, number, number, number][] {
+    const o: [number, number, number, number][] = []; for (const [id, [k, sum, n]] of this.add) { const s = +id.split(':')[0], p = old(s, k) ?? [0, 0], w = Math.min(p[1], cap - 1); o.push([s, k, Math.round((p[0] * w + sum) / (w + n) * 10) / 10, Math.min(cap, w + n)]); } this.add.clear(); return o;
+  }
+  get size() { return this.add.size; }
+}
