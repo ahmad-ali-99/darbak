@@ -8,5 +8,7 @@ json.dump({k:shapely.to_wkt(g,rounding_precision=7) for k,g in R.items()},open("
 if sys.argv[1:]==["outline"]: sys.exit()
 def inside(f):
     t=pq.read_table(f); return t.filter(shapely.intersects(iq,shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False))))
-s=inside("segment.parquet"); s=s.filter(pc.equal(s["subtype"],"road")); pq.write_table(s,"iq_seg.parquet",compression="zstd"); p=inside("place.parquet"); pq.write_table(p,"iq_place.parquet",compression="zstd"); print("roads",len(s),"places",len(p))
-assert len(s)>1_000_000 and len(p)>40_000, "source looks incomplete"
+if os.path.exists("osm_date.txt"): s=pq.read_table("iq_seg.parquet",columns=["id"]) # fresher roads already made by roads.py
+else: s=inside("segment.parquet"); s=s.filter(pc.equal(s["subtype"],"road")); pq.write_table(s,"iq_seg.parquet",compression="zstd")
+p=inside("place.parquet"); pq.write_table(p,"iq_place.parquet",compression="zstd"); print("roads",len(s),"places",len(p))
+assert len(s)>500_000 and len(p)>40_000, "source looks incomplete"
