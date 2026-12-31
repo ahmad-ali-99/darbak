@@ -4,7 +4,16 @@ on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: site, cancel-in-progress: true }
 jobs:
+  ready:
+    runs-on: ubuntu-latest
+    outputs: { maps: '${{ steps.c.outputs.maps }}' }
+    steps:
+      - id: c
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release view maps -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx maps.tar && echo maps=yes >> "$GITHUB_OUTPUT" || echo "::notice::Map data is not built yet; the maps workflow starts this one when it finishes."
   deploy:
+    needs: ready
+    if: needs.ready.outputs.maps == 'yes'
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     env: { GH_TOKEN: '${{ github.token }}' }
