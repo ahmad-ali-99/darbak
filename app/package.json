@@ -1,14 +1,6 @@
 {
   "name": "app",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
     "@capacitor-community/background-geolocation": "^2.0.1",
     "@capacitor-community/text-to-speech": "^9.0.1",
@@ -25,5 +17,7 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0"
-  }
+  },
+  "private": true,
+  "license": "UNLICENSED"
 }

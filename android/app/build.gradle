@@ -27,9 +27,12 @@ android {
     buildTypes {
         release {
             if (System.getenv("DARBAK_KEYSTORE")) signingConfig signingConfigs.release
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // smaller, faster to open, and its insides renamed
+            minifyEnabled true; shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        // the very same shrunk app, opened up for the tests
+        check { initWith release; debuggable true; signingConfig signingConfigs.debug; matchingFallbacks = ['release'] }
     }
 }
 

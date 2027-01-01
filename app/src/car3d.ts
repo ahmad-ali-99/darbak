@@ -57,9 +57,11 @@ function build(k: string): Mesh {
   if (k === 'suv') for (const s of [1, -1]) m.box(s * W * .6, -.85, 1.88, .07, 1.9, .07, RIM, .9); return m;
 }
 const made = new Map<string, Mesh>();
+/** how much larger the page is shown than it is laid out */
+export const crisp = { k: 1 };
 /** yaw: where it points on the screen, 0 = up. pitch: how far the map leans back. size: canvas width in CSS pixels; zoom 1 = a car about 60 px long in a 110 px canvas */
 export function paint3d(cv: HTMLCanvasElement, kind: string, yaw: number, pitch: number, size: number, px = 1) {
-  const man = kind.startsWith('walk'), k = kind in MARKS || man ? kind : 'arrow'; if (!made.has(k)) made.set(k, build(k)); const mesh = made.get(k)!, dpr = Math.min(3, devicePixelRatio || 1), n = Math.round(size * dpr); if (cv.width !== n) cv.width = cv.height = n; cv.style.width = cv.style.height = size + 'px'; cv.dataset.k = k;
+  const man = kind.startsWith('walk'), k = kind in MARKS || man ? kind : 'arrow'; if (!made.has(k)) made.set(k, build(k)); const mesh = made.get(k)!, dpr = Math.min(3, (devicePixelRatio || 1) * crisp.k), n = Math.round(size * dpr); if (cv.width !== n) cv.width = cv.height = n; cv.style.width = cv.style.height = size + 'px'; cv.dataset.k = k;
   const g = cv.getContext('2d')!, a = -yaw * Math.PI / 180, t = Math.max(0, Math.min(75, pitch)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(t), st = Math.sin(t), q = size / 110 * 12.6 * px * dpr * (man ? 2.05 : k === 'bike' ? 1.35 : k === 'arrow' ? .95 : 1), o = n / 2;
   const turn = ([x, y, z]: P3): P3 => [x * ca - y * sa, x * sa + y * ca, z], see = ([x, y, z]: P3) => { const d = z * ct - y * st, s = q * (1 + d * .025); return [o + x * s, o - (y * ct + z * st) * s, d]; };
   g.clearRect(0, 0, n, n); g.lineJoin = 'round'; const hw = man ? .26 : k === 'bike' ? .45 : k === 'arrow' ? 1.7 : 1.08, hl = man ? .26 : k === 'bike' ? 1.4 : 2.35;

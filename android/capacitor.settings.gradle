@@ -4,6 +4,3 @@ project(':capacitor-android').projectDir = new File('../app/node_modules/@capaci
 
 include ':capacitor-community-background-geolocation'
 project(':capacitor-community-background-geolocation').projectDir = new File('../app/node_modules/@capacitor-community/background-geolocation/android')
-
-include ':capacitor-community-text-to-speech'
-project(':capacitor-community-text-to-speech').projectDir = new File('../app/node_modules/@capacitor-community/text-to-speech/android')

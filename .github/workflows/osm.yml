@@ -10,20 +10,24 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env: { GH_TOKEN: '${{ github.token }}', DARBAK_RAW: /tmp/raw, DARBAK_OUT: /tmp/out }
+    env: { GH_REPO: '${{ github.repository }}', DARBAK_RAW: /tmp/raw, DARBAK_OUT: /tmp/out }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: { python-version: '3.13' }
       - run: |
-          pip -q install pyarrow shapely numpy osmium && mkdir -p /tmp/raw && cd data
+          pip -q install pyarrow==27.0.0 shapely==2.2.0 numpy==2.6.0 osmium==4.4.0 && mkdir -p /tmp/raw && cd data
           REL=$(curl -fsS 'https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&delimiter=/&prefix=release/' | grep -oE 'release/[0-9]{4}-[0-9-]+\.[0-9]+/' | sort | tail -1 | cut -d/ -f2)
           python fetch.py "$REL" divisions division_area /tmp/raw && python clip.py outline
           curl -fsSL --retry 25 --retry-delay 60 --retry-all-errors -o /tmp/iraq.pbf https://download.geofabrik.de/asia/iraq-latest.osm.pbf
           python osm.py /tmp/iraq.pbf
           python roads.py /tmp/iraq.pbf
           tar -C /tmp/raw -czf /tmp/osm.tgz osm_places.json osm_road.json osm_names.json iq_seg.parquet osm_date.txt
-          gh release upload maps /tmp/osm.tgz --clobber
+      - name: Keep
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload maps /tmp/osm.tgz --clobber
       - name: Rebuild the maps with it
         if: github.event_name != 'push'
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: gh workflow run maps.yml

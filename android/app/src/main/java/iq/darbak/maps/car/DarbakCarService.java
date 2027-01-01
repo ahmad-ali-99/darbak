@@ -28,7 +28,7 @@ public class DarbakCarService extends CarAppService {
     private void stay() {
         try {
             if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("car", "شاشة السيارة", NotificationManager.IMPORTANCE_LOW));
-            Notification n = new NotificationCompat.Builder(this, "car").setSmallIcon(R.drawable.car_up).setContentTitle("دربك يعمل على شاشة السيارة").setOngoing(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION).build();
+            Notification n = new NotificationCompat.Builder(this, "car").setSmallIcon(R.drawable.ic_mark).setColor(0xFF0A7F8C).setContentTitle("دربك يعمل على شاشة السيارة").setOngoing(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION).build();
             ServiceCompat.startForeground(this, 77, n, Build.VERSION.SDK_INT >= 29 && MapScreen.canLocate(this) ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0);
         } catch (Exception e) { android.util.Log.w("Darbak", "car service stays in the background: " + e); }
     }

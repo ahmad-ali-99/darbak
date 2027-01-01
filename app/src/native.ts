@@ -6,6 +6,13 @@ import { setProvider } from './geo';
 import { setSpeaker } from './say';
 import { SITE } from './data';
 export const native = Capacitor.isNativePlatform();
+interface Shell {
+  /** unit: a screen built into a car. arabic: null = not known yet */
+  info(): Promise<{ unit: boolean; arabic: boolean | null }>; up(): Promise<void>; say(o: { text: string }): Promise<void>; hush(): Promise<void>; voices(): Promise<void>; hear(): Promise<{ text: string }>;
+  awake(o: { on: boolean }): Promise<void>; tick(o: object): Promise<void>; allow(): Promise<void>; trip(o: { on: boolean; title?: string; text?: string; icon?: string; short?: string; at?: number }): Promise<void>; addListener(e: 'act', f: (o: { a: string }) => void): Promise<unknown>;
+}
+/** what newer APKs can do beyond a web page; older ones get the same pages without it */
+export const phone = native && Capacitor.isPluginAvailable('Phone') ? registerPlugin<Shell>('Phone') : null;
 export function initNative() {
   if (!native) return; const BG = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
   setProvider((cb, err, mode) => {
@@ -13,16 +20,17 @@ export function initNative() {
     BG.addWatcher({ requestPermissions: true, stale: false, distanceFilter: mode === 'share' ? 15 : 0, ...(mode === 'nav' ? { backgroundTitle: 'دربك: الملاحة قيد التشغيل', backgroundMessage: 'تستمر الملاحة حتى مع إقفال الشاشة' } : mode === 'share' ? { backgroundTitle: 'دربك: تشارك موقعك', backgroundMessage: 'يراه من اخترتهم فقط. أوقفه من «العائلة والأصدقاء»' } : {}) }, (p, e) => { if (e) return err(e.code === 'NOT_AUTHORIZED'); if (p && !off) cb({ x: p.longitude, y: p.latitude, acc: p.accuracy, h: p.bearing, v: p.speed }); }).then(i => { id = i; if (off) BG.removeWatcher({ id }); }).catch(() => err(false));
     return () => { off = true; if (id) BG.removeWatcher({ id }); };
   });
-  setSpeaker(t => { TextToSpeech.stop().catch(() => {}).then(() => TextToSpeech.speak({ text: t, lang: 'ar', rate: 1, category: 'playback' })).catch(() => {}); });
+  if (phone) setSpeaker(t => { phone.say({ text: t }).catch(() => {}); }); else setSpeaker(t => { TextToSpeech.stop().catch(() => {}).then(() => TextToSpeech.speak({ text: t, lang: 'ar', rate: 1, category: 'playback' })).catch(() => {}); });
 }
 interface App { v: string; t: number; level: number; files: [string, string, number][] }
-interface Up { info(): Promise<{ level: number; bad: string }>; ok(): Promise<void>; fetch(o: { base: string; v: string; files: App['files']; app: string }): Promise<void>; apply(): Promise<void> }
+interface Up { info(): Promise<{ level: number; bad: string }>; ok(): Promise<void>; fetch(o: { base: string; v: string; files: App['files']; app: string }): Promise<void>; /** level 2 and up: the shell reads the list itself and installs it only with our seal */ sync(o: { base: string }): Promise<{ state: 'same' | 'shell' | 'ready'; v: string }>; apply(): Promise<void> }
 /** The Android app follows the website by itself. free(): nothing would be interrupted right now. */
 export function follow(free: () => boolean, tell: (m: string, act: string, f: () => void) => void) {
   if (!native) return; const U = registerPlugin<Up>('Update'), born = Date.now(); let ready = '', busy = false, told = false, tries = 0, again = 0;
   const look = async () => {
     if (busy || ready || !navigator.onLine) return; busy = true; clearTimeout(again);
     try {
+      const shell = await U.info(); if (shell.level >= 2) { const r = await U.sync({ base: SITE }); if (r.state === 'same') return; if (r.state === 'shell') { if (!told) { told = true; tell('تتوفر نسخة جديدة من التطبيق', 'تنزيلها', () => window.open(SITE, '_system')); } return; } ready = r.v; if (free() && (document.hidden || Date.now() - born < 25000)) await U.apply(); else if (!told) { told = true; tell('تتوفر نسخة أحدث', 'فتحها', () => U.apply()); } return; }
       const [mine, site, me]: [App, App, { level: number; bad: string }] = await Promise.all([fetch('app.json').then(r => r.json()), fetch(`${SITE}app.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()), U.info()]);
       if (site.v === mine.v || site.t <= mine.t || site.v === me.bad) return;
       if (site.level > me.level) { if (!told) { told = true; tell('تتوفر نسخة جديدة من التطبيق', 'تنزيلها', () => window.open(SITE, '_system')); } return; }

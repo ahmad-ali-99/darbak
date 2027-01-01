@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/do_search" android:shortcutShortLabel="@string/do_search"><intent android:action="android.intent.action.VIEW" android:targetPackage="iq.darbak.maps" android:targetClass="iq.darbak.maps.MainActivity" android:data="darbak:search"/></shortcut>
+  <shortcut android:shortcutId="home" android:enabled="true" android:icon="@drawable/do_home" android:shortcutShortLabel="@string/do_home"><intent android:action="android.intent.action.VIEW" android:targetPackage="iq.darbak.maps" android:targetClass="iq.darbak.maps.MainActivity" android:data="darbak:home"/></shortcut>
+  <shortcut android:shortcutId="work" android:enabled="true" android:icon="@drawable/do_work" android:shortcutShortLabel="@string/do_work"><intent android:action="android.intent.action.VIEW" android:targetPackage="iq.darbak.maps" android:targetClass="iq.darbak.maps.MainActivity" android:data="darbak:work"/></shortcut>
+  <shortcut android:shortcutId="report" android:enabled="true" android:icon="@drawable/do_report" android:shortcutShortLabel="@string/do_report"><intent android:action="android.intent.action.VIEW" android:targetPackage="iq.darbak.maps" android:targetClass="iq.darbak.maps.MainActivity" android:data="darbak:report"/></shortcut>
+</shortcuts>

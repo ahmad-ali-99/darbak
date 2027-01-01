@@ -16,19 +16,20 @@ export function vote(r: Report, up: boolean, now: number): boolean {
 }
 /** Road speeds from phones. Published only when MIN different phones agree, and nobody can be singled out. */
 export class Speeds {
-  private m = new Map<number, Map<string, [kph: number, at: number]>>(); private pub = new Map<number, [number, number]>(); private dirty = new Set<number>();
+  private m = new Map<number, Map<string, [kph: number, at: number, home: string]>>(); private pub = new Map<number, [number, number]>(); private dirty = new Set<number>();
   constructor(private min = 2, private keep = 5 * M) {}
-  add(who: string, s: unknown, now: number) {
+  /** home: the connection the phone came through. Phones behind one connection speak with one voice, so nobody can invent a jam alone */
+  add(who: string, s: unknown, now: number, home = who) {
     if (!Array.isArray(s)) return;
     for (const q of s.slice(0, 20)) {
       if (!Array.isArray(q)) continue; const [k, v] = q; if (!Number.isInteger(k) || k < 0 || k >= 2 ** 32 || !(v >= 0 && v <= 180)) continue;
-      let e = this.m.get(k); if (!e) this.m.set(k, e = new Map()); const o = e.get(who); e.set(who, [o && now - o[1] < 60_000 ? o[0] * .4 + v * .6 : v, now]); this.dirty.add(k);
+      let e = this.m.get(k); if (!e) this.m.set(k, e = new Map()); const o = e.get(who); e.set(who, [o && now - o[1] < 60_000 ? o[0] * .4 + v * .6 : v, now, home]); this.dirty.add(k);
     }
   }
   private value(k: number, now: number): [number, number] | null {
     const e = this.m.get(k); if (!e) return null; for (const [w, q] of e) if (now - q[1] > this.keep) e.delete(w);
-    if (!e.size) { this.m.delete(k); return null; } if (e.size < this.min) return null;
-    const v = [...e.values()].map(q => q[0]).sort((a, b) => a - b), h = v.length >> 1; return [Math.round(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2), v.length];
+    if (!e.size) { this.m.delete(k); return null; } const by = new Map<string, number[]>(); for (const q of e.values()) { const l = by.get(q[2]); if (!l) by.set(q[2], [q[0]]); else if (l.length < 2) l.push(q[0]); } if (by.size < this.min) return null;
+    const v = [...by.values()].flat().sort((a, b) => a - b), h = v.length >> 1; return [Math.round(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2), v.length];
   }
   /** changes since the last call; kph -1 = no longer known */
   diff(now: number): [number, number, number][] {

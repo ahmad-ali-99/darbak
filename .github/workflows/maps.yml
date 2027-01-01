@@ -9,17 +9,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    env: { DARBAK_RAW: /mnt/raw, DARBAK_OUT: /mnt/out, GH_TOKEN: '${{ github.token }}' }
+    env: { DARBAK_RAW: /mnt/raw, DARBAK_OUT: /mnt/out, GH_REPO: '${{ github.repository }}' }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: { python-version: '3.13' }
       - run: |
           sudo mkdir -p /mnt/raw /mnt/out && sudo chown -R "$USER" /mnt/raw /mnt/out
           sudo apt-get -qq install -y libsqlite3-dev zlib1g-dev >/dev/null
-          pip -q install pyarrow shapely numpy scipy pillow pmtiles fsspec aiohttp requests
-          git clone -q --depth 1 https://github.com/felt/tippecanoe /tmp/t && make -s -C /tmp/t -j4 && sudo cp /tmp/t/tippecanoe /usr/local/bin/
+          pip -q install pyarrow==27.0.0 shapely==2.2.0 numpy==2.6.0 scipy==1.18.1 pillow==13.0.0 pmtiles==3.8.2 fsspec==2026.9.0 aiohttp==3.14.5 requests==2.34.2
+          git clone -q --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe /tmp/t && make -s -C /tmp/t -j4 && sudo cp /tmp/t/tippecanoe /usr/local/bin/
       - name: Build
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           REL=$(curl -fsS 'https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&delimiter=/&prefix=release/' | grep -oE 'release/[0-9]{4}-[0-9-]+\.[0-9]+/' | sort | tail -1 | cut -d/ -f2)
           echo "release $REL"; gh release download maps -p osm.tgz -D /tmp 2>/dev/null && tar -xzf /tmp/osm.tgz -C /mnt/raw || echo "::warning::no OpenStreetMap places"
@@ -27,6 +29,7 @@ jobs:
           curl -fsS --retry 3 -o /mnt/raw/people.json 'https://darbak-live.darbak.workers.dev/places?since=0' || rm -f /mnt/raw/people.json
           export DARBAK_REV=".$GITHUB_RUN_NUMBER"; FETCH=1 ./data/build.sh "$REL" /tmp/site-data; tar -C /tmp/site-data -cf /tmp/maps.tar .
       - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release view maps >/dev/null 2>&1 || gh release create maps --title "Map data" --notes "Built automatically. © OpenStreetMap contributors, Overture Maps Foundation"
           gh release upload maps /tmp/maps.tar --clobber

@@ -5,4 +5,11 @@
     <string name="package_name">iq.darbak.maps</string>
     <string name="custom_url_scheme">iq.darbak.maps</string>
     <string name="share_to">فتح الموقع في دربك</string>
+    <string name="do_search">إلى أين؟</string>
+    <string name="do_home">المنزل</string>
+    <string name="do_work">العمل</string>
+    <string name="do_report">إبلاغ</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_mark</string>
+    <string name="capacitor_background_geolocation_notification_color">#0a7f8c</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">مشاركة الموقع</string>
 </resources>

@@ -13,13 +13,13 @@ import org.json.JSONObject;
 
 final class SearchScreen extends Screen {
     private final MapScreen home; private JSONArray hits; private String q = "";
-    SearchScreen(CarContext c, MapScreen h) { super(c); home = h; h.searching(this); h.map.call("search", ""); }
+    SearchScreen(CarContext c, MapScreen h) { super(c); home = h; h.searching(this); h.map.call("search", ""); getLifecycle().addObserver(new androidx.lifecycle.DefaultLifecycleObserver() { @Override public void onDestroy(@NonNull androidx.lifecycle.LifecycleOwner o) { home.searching(null); } }); }
     void show(JSONArray h) { hits = h; invalidate(); }
     @NonNull @Override public Template onGetTemplate() {
         ItemList.Builder l = new ItemList.Builder().setNoItemsMessage(q.isEmpty() ? "اكتب اسم المكان أو انطقه" : "لم نجد نتيجة");
         for (int i = 0; hits != null && i < Math.min(6, hits.length()); i++) {
             JSONObject h = hits.optJSONObject(i); final int n = i;
-            l.addItem(new Row.Builder().setTitle(h.optString("n")).addText(h.optString("s")).setOnClickListener(() -> { home.map.call("go", n); home.searching(null); finish(); }).build());
+            l.addItem(new Row.Builder().setTitle(h.optString("n")).addText(h.optString("s")).setOnClickListener(() -> { home.map.call("go", n); finish(); }).build());
         }
         return new SearchTemplate.Builder(new SearchTemplate.SearchCallback() {
             @Override public void onSearchTextChanged(@NonNull String s) { q = s; home.map.call("search", s); }
