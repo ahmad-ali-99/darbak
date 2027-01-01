@@ -2,7 +2,6 @@ package iq.darbak.maps.car;
 
 import static org.junit.Assert.*;
 
-import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -20,17 +19,14 @@ import androidx.car.app.navigation.model.RoutingInfo;
 import androidx.car.app.testing.TestCarContext;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
-import androidx.test.rule.GrantPermissionRule;
 import java.io.File;
 import java.io.FileOutputStream;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /** Stands in for the car: gives the app a screen of a car's size, asks for a place, and drives. */
 @RunWith(AndroidJUnit4.class)
 public class CarTest {
-    @Rule public GrantPermissionRule ok = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
     private volatile Bitmap seen; private MapScreen s;
 
     private void main(Runnable r) { InstrumentationRegistry.getInstrumentation().runOnMainSync(r); }

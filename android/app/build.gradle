@@ -47,8 +47,7 @@ dependencies {
     implementation project(':capacitor-android')
     implementation "androidx.car.app:app:$carAppVersion"
     implementation "androidx.car.app:app-projected:$carAppVersion"
-    androidTestImplementation "androidx.car.app:app-testing:$carAppVersion"
-    androidTestImplementation "androidx.test:rules:1.6.1"
+    androidTestImplementation("androidx.car.app:app-testing:$carAppVersion") { exclude group: "org.robolectric" } // that part is for tests without a phone
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
