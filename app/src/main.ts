@@ -19,7 +19,7 @@ import * as acc from './account';
 import * as fr from './friends';
 import * as ppl from './people';
 import { read as readLink } from './link';
-import { CAT, KIND, count, hours, people, km, kmt, mins, speak, step } from './say';
+import { CAT, KIND, count, hours, people, km, kmt, mins, speak, step, setSpeaker } from './say';
 
 const $ = (q: string, r: ParentNode = document) => r.querySelector(q) as HTMLElement;
 const ui = $('#ui'), h = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -88,9 +88,9 @@ const fab = (a: string, i: string, l: string, on = false) => `<button class="fab
 const row = (o: { ic: string; c?: string; t: string; s?: string; d?: string; a: string; i?: number }) => `<button class="row" data-a="${o.a}" data-i="${o.i ?? ''}"><span class="b" style="--c:${o.c ?? '#0a7f8c'}">${icon(o.ic)}</span><span class="m"><b>${h(o.t)}</b><small>${h(o.s ?? '')}</small></span><span class="d">${h(o.d ?? '')}</span></button>`;
 
 // ---------- theme ----------
-let theme = { key: '', dark: false };
+let theme = { key: '', dark: false }, carDark: boolean | null = null; // the car decides day or night on its own screen
 function paint(force = false) {
-  const c = map?.getCenter(), t = palette(S.mode, c?.lng, c?.lat), key = JSON.stringify(t.p) + S.three + lite(); document.documentElement.classList.toggle('dark', t.dark);
+  const c = map?.getCenter(), t = palette(carDark === null ? S.mode : carDark ? 'night' : 'day', c?.lng, c?.lat), key = JSON.stringify(t.p) + S.three + lite(); document.documentElement.classList.toggle('dark', t.dark);
   if (!force && key === theme.key) return; const flip = t.dark !== theme.dark; theme = { key, dark: t.dark };
   const st = makeStyle(t.p, t.sun, { three: S.three && !lite(), lite: lite(), dark: t.dark, data: kept });
   if (!map) return st; if (flip) for (const i of map.listImages()) map.removeImage(i); map.setStyle(st, { diff: true }); terrainOn = null; map.once('styledata', relief); return st;
@@ -168,6 +168,7 @@ async function arrived(text: string) {
   let c: { x: number; y: number } = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, f = readLink(text, c);
   if (f && 'short' in f) { toast('جارٍ فتح الموقع'); try { const { url } = await acc.post('unshort', { url: f.short }); f = readLink(url, c); } catch (e: any) { return toast(e.message); } $('.toast')?.remove(); }
   if (!f || 'short' in f) return toast('لم نجد موقعًا في هذا الرابط'); if ('group' in f) return ask2(f.group);
+  if (CAR) { if ('q' in f) { const [h0] = await call<Hit[]>('search', f.q, { x: c.x, y: c.y }); return h0 ? carGo({ n: h0.n, x: h0.x, y: h0.y }) : toast(`لم نجد «${f.q}»`); } return carGo({ n: f.n || 'موقع مرسل إليك', x: f.x, y: f.y }); }
   if ('q' in f) return track ? toast(`وصلك: ${f.q}`, ['بحث', () => found(f.q, setDest)], 12000) : found(f.q);
   if (!regionAt(f.x, f.y)) return toast('هذا الموقع خارج العراق، ودربك يغطي العراق فقط'); const s: Spot = { n: f.n || 'موقع مرسل إليك', x: f.x, y: f.y };
   if (track) toast(`وصلك موقع: ${s.n}`, ['اذهب إليه', () => setDest(s)], 15000); else pick(s);
@@ -309,7 +310,7 @@ function tick() {
   const t = track; if (!t || screen !== 'nav' || !$('.turn', ui)) return; const n = t.next(), s = t.r.s[n], d = t.stepAt[n] - t.s, [a, u] = km(d), after = t.r.s[n + 1], where = s.k === 'arrive' && onFoot && S.parked && sel && same(sel, S.parked) ? 'سيارتك أمامك' : step(s, onFoot);
   html($('.turn', ui), `${icon(MI(s.k))}<div class="m"><div class="n">${a} <small>${u}</small></div><div class="w">${h(where)}</div></div>${after && after.k !== 'arrive' && s.d < 180 ? `<div class="then">ثم ${icon(MI(after.k))}</div>` : ''}`);
   const left = t.left(), e = new Date(Date.now() + left * 1000); $('.eta .m b', ui).textContent = mins(left); $('.eta p', ui).textContent = `${kmt(t.len - t.s)} · الوصول ${e.toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}`;
-  if (CAR) host({ t: 'nav', k: s.k, x: s.x, d, s: step(s), left: Math.round(left), rem: t.len - t.s });
+  if (CAR) host({ t: 'nav', k: s.k, x: s.x, d, s: step(s), left: Math.round(left), rem: t.len - t.s, to: sel?.n ?? '' });
   const z = S.alerts ? haz.find(q => q.s > t.s - 5 && q.s < t.s + Math.max(150, (me?.v ?? 0) * 12)) : undefined, hz = $('.hz', ui); hz.hidden = !z; if (z) html(hz, `${icon(z.k)}<span>${z.k === 'camera' ? 'كاميرا سرعة' : 'مطب'}<b>${kmt(Math.max(30, z.s - t.s))}</b></span>`);
   const v = Math.round((me?.v ?? 0) * 3.6), sp = $('.sp', ui); sp.hidden = false; $('b', sp).textContent = String(v); sp.classList.toggle('over', limit > 0 && v > limit + 5); const lm = $('.lim', ui); lm.hidden = !limit; lm.textContent = String(limit || '');
 }
@@ -617,16 +618,22 @@ async function get(r: Region) {
 // ---------- car ----------
 let area: number[] | null = null;
 function initCar() {
+  // the newer shell brings its own GPS and voice: a page inside a car screen has neither for certain
+  const own = new URLSearchParams(location.search).get('car') === '2'; let give: ((p: any) => void) | null = null, held: any = null;
+  if (own) { geo.setProvider(cb => { give = cb; if (held) cb(held); return () => { give = null; }; }); setSpeaker(t => host({ t: 'say', m: t })); }
   let list: Spot[] = []; const show = () => host({ t: 'hits', h: list.map(s => ({ n: s.n, s: s.sub ?? '' })) });
   (window as any).Car = {
     area: (l: number, t: number, r: number, b: number) => { area = [l, t, r, b]; map.setPadding(padding()); }, pan: (x: number, y: number) => { follow = false; map.panBy([x, y], { duration: 0 }); }, zoom: (f: number) => { follow = false; map.zoomTo(map.getZoom() + Math.log2(f), { duration: 0 }); },
+    fix: (x: number, y: number, acc: number, h: number, v: number) => { const p = { x, y, acc, h: h < 0 ? null : h, v: v < 0 ? null : v }; held = p; give?.(p); }, dark: (v: boolean) => { if (carDark !== v) { carDark = v; paint(); } }, open: (t: string) => arrived(t),
     locate, stop: () => stopNav(), search: async (q: string) => { const c = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }; if (!q) list = [S.home && { ...S.home, n: 'المنزل', sub: S.home.n }, S.work && { ...S.work, n: 'العمل', sub: S.work.n }, ...S.saved, ...S.recent].filter(Boolean).slice(0, 6) as Spot[]; else list = (await call<Hit[]>('search', q, { x: c.x, y: c.y })).slice(0, 6).map(r => ({ n: r.n, x: r.x, y: r.y, c: cats[r.c], sub: `${CAT[cats[r.c]]} · ${kmt(r.d!)}` })); show(); },
-    go: async (i: number) => { if (track) stopNav(); sel = list[i]; if (!sel) return; flag(sel); await plan(); if (routes.length) begin(); },
+    go: (i: number) => carGo(list[i]),
     report: (k: string) => { reportSheet(); ($(`[data-k="${k}"]`, ui) as HTMLElement | null)?.click(); },
   };
   host({ t: 'ready' }); locate();
 }
 
+/** in the car there is one step from a place to driving there */
+async function carGo(s?: Spot) { if (track) stopNav(); if (!s) return; sel = s; flag(s); await plan(false); if (routes.length) begin(); }
 // ---------- boot ----------
 async function loadNear() { const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, r = regionAt(p.x, p.y); await graph().catch(() => {}); if (r) await graph(r).catch(() => {}); }
 async function boot() {

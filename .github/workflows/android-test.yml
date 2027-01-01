@@ -17,7 +17,7 @@ jobs:
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: |
           cd app && npm ci && DARBAK_T=1 npx vite build && npx cap sync android
-          cd ../android && bash ./gradlew -q assembleDebug; mkdir -p /tmp/t /tmp/shots && cd /tmp/t && npm init -y >/dev/null && npm i playwright
+          cd ../android && bash ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest; mkdir -p /tmp/t /tmp/shots && cd /tmp/t && npm init -y >/dev/null && npm i playwright
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -25,7 +25,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: cp app/e2e/android.cjs /tmp/t/ && node /tmp/t/android.cjs "$PWD/android/app/build/outputs/apk/debug/app-debug.apk"
+          script: |
+            bash app/e2e/car.sh "$PWD/android/app/build/outputs/apk"
+            cp app/e2e/android.cjs /tmp/t/ && node /tmp/t/android.cjs "$PWD/android/app/build/outputs/apk/debug/app-debug.apk"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: android-shots, path: /tmp/shots }

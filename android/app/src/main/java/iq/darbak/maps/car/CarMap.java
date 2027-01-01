@@ -58,7 +58,7 @@ final class CarMap implements SurfaceCallback {
             @JavascriptInterface public void post(String s) { ui.post(() -> { try { listener.onMessage(new JSONObject(s)); } catch (Exception ignored) { } }); }
         }, "CarHost");
         show.setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        show.show(); web.loadUrl(ORIGIN + "/?car=1");
+        show.show(); web.loadUrl(ORIGIN + "/?car=2"); // 2: this shell brings its own GPS and voice
     }
     /** call window.Car.fn(args...) */
     void call(String fn, Object... args) {
