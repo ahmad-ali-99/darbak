@@ -2,14 +2,14 @@
 name: android-test
 on:
   workflow_dispatch:
-  push: { branches: [main], paths: ['android/**', 'app/src/native.ts', 'app/src/geo.ts', 'app/e2e/android.cjs', 'app/e2e/car.sh', '.github/workflows/android-test.yml'] }
+  push: { branches: [main], paths: ['android/**', 'app/src/native.ts', 'app/src/geo.ts', 'app/e2e/android.cjs', 'app/e2e/car.sh', 'app/e2e/unit.cjs', '.github/workflows/android-test.yml'] }
 permissions: { contents: read }
 jobs:
   emulator:
     name: ${{ matrix.part }}
     runs-on: ubuntu-latest
     # the car's window needs a renderer that can really draw the map; the phone's walk is steadier on the plain one
-    strategy: { fail-fast: false, matrix: { include: [{ part: car, gpu: swangle_indirect }, { part: phone, gpu: swiftshader_indirect }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: car, gpu: swangle_indirect }, { part: phone, gpu: swiftshader_indirect }, { part: unit, gpu: swangle_indirect }] } }
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -30,7 +30,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           script: |
-            if [ "${{ matrix.part }}" = car ]; then bash app/e2e/car.sh "$PWD/android/app/build/outputs/apk"; else cp app/e2e/android.cjs /tmp/t/ && node /tmp/t/android.cjs "$PWD/android/app/build/outputs/apk/check/app-check.apk"; fi
+            if [ "${{ matrix.part }}" = car ]; then bash app/e2e/car.sh "$PWD/android/app/build/outputs/apk"; else cp app/e2e/android.cjs app/e2e/unit.cjs /tmp/t/ && node /tmp/t/$([ "${{ matrix.part }}" = unit ] && echo unit || echo android).cjs "$PWD/android/app/build/outputs/apk/check/app-check.apk"; fi
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'android-shots-${{ matrix.part }}', path: /tmp/shots }
