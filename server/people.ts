@@ -114,7 +114,7 @@ export class Places extends KV<unknown> {
 }
 const until = (u: unknown) => Number.isFinite(u) && (u as number) > Date.now() ? Math.min(u as number, Date.now() + 7 * 86400_000) : 0;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
-export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; PLACES: DurableObjectNamespace<Places>; ADMIN?: string; /** name@time the account was made, separated by commas */ REVIEWERS?: string }
+export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; PLACES: DurableObjectNamespace<Places>; ROOM: { idFromName(n: string): DurableObjectId; get(i: DurableObjectId): { erase(id: string): Promise<boolean> } }; ADMIN?: string; /** name@time the account was made, separated by commas */ REVIEWERS?: string }
 export const places = (env: PeopleEnv) => env.PLACES.getByName('iraq');
 export async function api(op: string, req: Request, env: PeopleEnv): Promise<Response> {
   const body = await req.text(); if (body.length > 100_000) return J({ error: 'big' }, 413); let m: any; try { m = JSON.parse(body); } catch { return J({ error: 'bad' }, 400); } if (!m || typeof m !== 'object') return J({ error: 'bad' }, 400);
@@ -128,9 +128,10 @@ export async function api(op: string, req: Request, env: PeopleEnv): Promise<Res
   if (op === 'feedback') { const t = typeof m.text === 'string' ? m.text.trim().slice(0, 1500) : ''; if (t.length < 3) return J({ error: 'bad' }, 400); if (!await gate.hit('feedback', 10, DAY)) return J({ error: 'wait' }, 429); await env.ACCOUNT.getByName('inbox').note(t, text(m.info, 200)); return J({ ok: true }); }
   if (op === 'suggest') { if (!await gate.hit('suggest', 60, DAY)) return J({ error: 'wait' }, 429); const r = await places(env).add(m); return J(r, r.error ? r.error === 'wait' ? 429 : 400 : 200); }
   if (op === 'mine') return J(await places(env).status(m.ids));
-  if (op === 'queue' || op === 'decide') {
+  if (op === 'queue' || op === 'decide' || op === 'erase') {
     const u = userKey(m.u), boss = !!env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)), made = !boss && u && typeof m.token === 'string' ? await env.ACCOUNT.getByName('user/' + u).who(m.token) : 0;
     if (!boss && !(made && (env.REVIEWERS ?? '').split(',').includes(`${u}@${made}`))) return J({ error: 'no' }, 403);
+    if (op === 'erase') return /^IQ-[A-Z]{2}$/.test(m.room) ? J({ ok: await env.ROOM.get(env.ROOM.idFromName(`${m.room}/k2`)).erase(String(m.id)) }) : J({ error: 'bad' }, 400);
     return op === 'queue' ? J(await places(env).queue()) : J({ ok: await places(env).decide(String(m.id), Number(m.st), m.e, boss ? 'admin' : u) });
   }
   if (op === 'born') return env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)) ? J({ made: await env.ACCOUNT.getByName('user/' + userKey(m.u)).born() }) : J({ error: 'no' }, 403);

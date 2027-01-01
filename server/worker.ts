@@ -58,6 +58,8 @@ export class Room extends DurableObject<Env> {
   private wake() { if (!this.stale) return; this.stale = false; this.all({ t: 'sr' }); this.marked = true; this.flush(); }
   private all(m: object) { const s = JSON.stringify(m); for (const w of this.ctx.getWebSockets()) try { w.send(s); } catch { /* closing */ } }
   private save(r: Report) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO r VALUES(?,?,?)', r.id, JSON.stringify({ ...r, v: this.voted.get(r.id) }), r.exp); this.plan(); }
+  /** a reviewer removes a false report */
+  erase(id: string) { const had = this.reports.has(id); if (had) this.kill(id); return had; }
   private kill(id: string) { this.reports.delete(id); this.voted.delete(id); this.ctx.storage.sql.exec('DELETE FROM r WHERE id = ?', id); this.all({ t: 'x', id }); }
   /** one alarm: the next report to expire, or a minute from now while roads carry speeds */
   private plan() { let t = this.speeds.size ? Date.now() + this.tick : Infinity; for (const r of this.reports.values()) t = Math.min(t, r.exp); if (t === Infinity || (this.alarmAt > Date.now() && this.alarmAt <= t)) return; this.alarmAt = t; void this.ctx.storage.setAlarm(t); }

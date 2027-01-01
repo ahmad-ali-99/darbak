@@ -19,3 +19,4 @@ export async function news() { const w = S.sug.filter(s => s.st === 0); if (!w.l
 /** reviewers only; anyone else gets null */
 export async function queue(): Promise<{ n: number; l: Waiting[] } | null> { if (!me) return null; try { return await post('queue', { u: me.u, token: me.token }); } catch (e: any) { if (e.code === 'no') return null; throw e; } }
 export const decide = (id: string, st: 0 | 1 | 2, e?: object) => post('decide', { u: me?.u, token: me?.token, id, st, e });
+export const kill = (room: string, id: string) => post('erase', { u: me?.u, token: me?.token, room, id });

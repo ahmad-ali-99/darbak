@@ -12,7 +12,8 @@ import * as live from './live';
 import { S, lite, same, save, visited, type Spot } from './store';
 import { Track, cues, level } from './nav';
 import { follow as followSite, initNative, native } from './native';
-import { avatar, level as rank, mark, MARKS, toNext } from './art';
+import { avatar, level as rank, toNext } from './art';
+import { MARKS, paint3d, shot } from './car3d';
 import * as acc from './account';
 import * as fr from './friends';
 import * as ppl from './people';
@@ -355,13 +356,17 @@ const unpin = () => { if (pos) { setMe(pos.x, pos.y, track || S.prof.mk !== 'arr
 /** While the map follows us the arrow is a fixed picture on the glass and only the map moves under it.
  *  A map-bound marker would be re-projected every frame, which shimmers on some phone GPUs. */
 let glass: HTMLElement | null = null, gkey = '';
-const remark = () => { const m = mark(S.prof.mk); if (meMark) html(meMark.getElement(), m); html(glass?.firstChild as HTMLElement, m); };
+const BIG = 124, skin = (e: HTMLElement | null, yaw: number, t: number) => { const c = e?.firstElementChild as HTMLCanvasElement | null; if (c) paint3d(c, S.prof.mk, yaw, t, BIG, 1.12); };
+/** the chosen vehicle changed: draw it again */
+const remark = () => { gkey = mkey = ''; };
+/** off the glass it is a marker: it has to turn and lean when the map does */
+let mkey = '', myB = 0; function lean() { const e = meMark?.getElement(); if (!e?.classList.contains('nav') || e.classList.contains('off')) return; const t = Math.round(map.getPitch() / 2) * 2, y = Math.round((myB - map.getBearing()) / 2) * 2, k = `${y},${t},${S.prof.mk}`; if (k !== mkey) { mkey = k; skin(e, y, t); } }
 function setMe(x: number, y: number, b: number, nav = false) {
-  if (!meMark) { const e = document.createElement('div'); e.className = 'me'; meMark = new Marker({ element: e, rotationAlignment: 'map', pitchAlignment: 'map', subpixelPositioning: true, opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map); glass = document.createElement('div'); glass.className = 'glass'; glass.innerHTML = '<div class="gi"></div>'; map.getContainer().append(glass); remark(); }
+  if (!meMark) { const e = document.createElement('div'); e.className = 'me'; e.innerHTML = '<canvas></canvas>'; meMark = new Marker({ element: e, subpixelPositioning: true, opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map); glass = document.createElement('div'); glass.className = 'glass'; glass.innerHTML = '<div class="gi"><canvas></canvas></div>'; map.getContainer().append(glass); const again = () => { if (gkey && pos) setMe(pos.x, pos.y, pos.b, !!track); else lean(); }; map.on('rotate', again); map.on('pitch', again); remark(); }
   const el = meMark.getElement(), fixed = follow && performance.now() > flying && !(map as any).__touching && (nav || screen === 'home'), veh = S.prof.mk !== 'arrow'; if (veh) nav = true;
   if (el.classList.contains('nav') !== nav) el.classList.toggle('nav', nav); if (el.classList.contains('off') !== fixed) el.classList.toggle('off', fixed);
-  if (fixed) { const c = map.project(map.getCenter()), k = `${Math.round(c.x)},${Math.round(c.y)},${nav ? Math.round((b - map.getBearing()) / 2) * 2 : 0},${nav},${nav ? Math.round(map.getPitch() / 4) * 4 : 0}`; if (k !== gkey) { gkey = k; const [gx, gy, r, , t] = k.split(','); glass!.className = `glass on ${nav ? 'nav' : ''}`; glass!.style.transform = `translate(${gx}px,${gy}px)`; (glass!.firstChild as HTMLElement).style.transform = nav ? `perspective(300px) rotateX(${t}deg) rotateZ(${r}deg)` : ''; } }
-  else { if (gkey) { gkey = ''; glass!.className = 'glass'; } meMark.setLngLat([x, y]).setRotation(b); }
+  if (fixed) { const c = map.project(map.getCenter()), k = `${Math.round(c.x)},${Math.round(c.y)},${nav ? Math.round((b - map.getBearing()) / 2) * 2 : 0},${nav},${nav ? Math.round(map.getPitch() / 2) * 2 : 0}`; if (k !== gkey) { gkey = k; const [gx, gy, r, , t] = k.split(','); glass!.className = `glass on ${nav ? 'nav' : ''}`; glass!.style.transform = `translate(${gx}px,${gy}px)`; if (nav) skin(glass!.firstChild as HTMLElement, +r, +t); } }
+  else { if (gkey) { gkey = ''; glass!.className = 'glass'; } meMark.setLngLat([x, y]); myB = b; lean(); }
 }
 let accAt = { x: 0, y: 0, r: 0 };
 /** the halo matters only when the signal is poor; small changes are ignored so it does not shimmer */
@@ -429,7 +434,7 @@ function reportSheet() {
 }
 function showReport(id: string) {
   const r = reports.get(id); if (!r) return; const v = (u: boolean) => () => { live.vote(r.room, id, u); earn(3); back(); toast(u ? 'شكرًا على التأكيد' : 'شكرًا، سجّلنا أنه زال'); };
-  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>${KIND[r.k]}</h2><p>منذ ${mins((Date.now() - r.at) / 1000, true)} · ${r.up < 2 ? 'أبلغ عنه شخص واحد، ولم يتأكد بعد' : `أكّده ${people(r.up)}`}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="acts"><button class="btn go" data-a="y">${icon('like')}ما زال موجودًا</button><button class="btn" data-a="n">زال</button></div></div></div>`, { x: back, y: v(true), n: v(false) }, track ? 'nav' : 'over');
+  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>${KIND[r.k]}</h2><p>منذ ${mins((Date.now() - r.at) / 1000, true)} · ${r.up < 2 ? 'أبلغ عنه شخص واحد، ولم يتأكد بعد' : `أكّده ${people(r.up)}`}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="acts"><button class="btn go" data-a="y">${icon('like')}ما زال موجودًا</button><button class="btn" data-a="n">زال</button></div>${reviewer ? '<div class="acts"><button class="btn warn" data-a="kill">حذف البلاغ الخاطئ</button></div>' : ''}</div></div>`, { x: back, kill: async () => { try { await ppl.kill(r.room, id); back(); toast('حُذف البلاغ'); } catch (e: any) { toast(e.message); } }, y: v(true), n: v(false) }, track ? 'nav' : 'over');
 }
 
 // ---------- settings + offline maps ----------
@@ -448,7 +453,7 @@ function settings() { tabAt = 'set';
   const redo = (k: 'three' | 'traffic' | 'voice' | 'alerts' | 'sound', then?: () => void) => () => { (S as any)[k] = !S[k]; save(); then?.(); settings(); };
   page('الإعدادات', `<h3>المظهر</h3><div class="box"><div class="seg" role="radiogroup" aria-label="الإضاءة">${([['auto', 'حسب الشمس'], ['day', 'نهار'], ['night', 'ليل']] as const).map(([k, n]) => `<button class="chip" role="radio" aria-checked="${S.mode === k}" aria-pressed="${S.mode === k}" data-a="mode" data-k="${k}">${n}</button>`).join('')}</div>${sw('three', 'مبانٍ وتضاريس ثلاثية الأبعاد', 'ارتفاع معظم المباني تقديري', S.three)}${sw('lite', 'الوضع الخفيف', 'أسرع وأقل استهلاكًا للبطارية', lite())}</div>
   <h3>الصوت والقيادة</h3><div class="box">${sw('voice', 'صوت الملاحة', '', S.voice)}${sw('sound', 'صوت التنبيه', 'نغمة قصيرة عند بلاغ جديد قريب منك', S.sound)}${sw('alerts', 'تنبيه الكاميرات والمطبات', 'من بيانات OpenStreetMap، وقد لا تكون كاملة', S.alerts)}${sw('traffic', 'حركة المرور على الخريطة', 'من سرعات مستخدمي دربك، وتظهر عند مرور أكثر من سيارة في الشارع', S.traffic)}</div>
-  <h3>علامتك على الطريق</h3><p class="hint">تظهر لك بدل السهم، وللسائقين الآخرين إذا سمحت بذلك.</p><div class="marks" role="radiogroup" aria-label="علامتك في الرحلات">${Object.entries(MARKS).map(([k, [n]]) => `<button role="radio" aria-checked="${S.prof.mk === k}" data-a="mk" data-k="${k}">${mark(k)}<span>${n}</span></button>`).join('')}</div><div class="box">${sw('seen', 'إظهار علامتي للسائقين الآخرين', 'يرون علامتك وسرعتك أثناء الملاحة فقط، من دون اسمك ووجهتك، ومن دون أول الرحلة وآخرها', S.seen)}</div>
+  <h3>علامتك على الطريق</h3><p class="hint">تظهر لك بدل السهم، وللسائقين الآخرين إذا سمحت بذلك.</p><div class="marks" role="radiogroup" aria-label="علامتك في الرحلات">${Object.entries(MARKS).map(([k, n]) => `<button role="radio" aria-checked="${S.prof.mk === k}" data-a="mk" data-k="${k}">${shot(k)}<span>${n}</span></button>`).join('')}</div><div class="box">${sw('seen', 'إظهار علامتي للسائقين الآخرين', 'يرون علامتك وسرعتك أثناء الملاحة فقط، من دون اسمك ووجهتك، ومن دون أول الرحلة وآخرها', S.seen)}</div>
   <h3>الخريطة من دون إنترنت</h3><div class="box">${go('packs', 'down', 'خرائط دون اتصال', 'نزّل خريطة محافظتك')}</div>
   <h3>الخصوصية والمساعدة</h3><div class="box">${sw('share', 'مشاركة سرعة السير', 'لحساب حركة المرور، من دون اسم، ومن دون بداية الرحلة ونهايتها', !!S.share)}${go('help', 'chat', 'المساعدة والملاحظات', 'أخبرنا بما يعجبك وما ينقصك')}</div>
   <p class="foot">نسخة التطبيق ${__BUILD__} · الشوارع محدّثة حتى ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation, Foursquare Labs, GeoNames (CC BY 4.0), UN OCHA</p>`,
@@ -533,14 +538,15 @@ function joining(code: string, g: any, dur: number) { tabAt = 'crew';
 }
 function showAll(code: string) { const ps = [...fr.circles.get(code)?.people.values() ?? []].filter(q => q.share && q.p).map(q => q.p!); if (me) ps.push([me.x, me.y, 0, 0, 0]); if (!ps.length) return toast('لا أحد يشارك موقعه الآن'); home(); follow = false; const X = ps.map(q => q[0]), Y = ps.map(q => q[1]); requestAnimationFrame(() => map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: 70, maxZoom: 15.5, pitch: 0, duration: 1600, easing: SOFT })); }
 // people on the map: friends with names, other drivers without
-interface Dot { m: Marker; x: number; y: number; tx: number; ty: number; key: string }
+interface Dot { /** heading, and what is drawn now */ b?: number; kind?: string; now?: string; m: Marker; x: number; y: number; tx: number; ty: number; key: string }
 const dots = new Map<string, Dot>(); let dotRaf = 0, seenSent = 0; const quiet = new Map<string, { since: number; moved: boolean; told: boolean }>(), drivers = new Map<string, { room: string; d: live.Driver }>();
-function dot(id: string, x: number, y: number, key: string, draw: () => string, cls: string, label: string) { let d = dots.get(id); if (!d) { const e = document.createElement('div'); e.className = cls; d = { m: new Marker({ element: e, anchor: cls === 'pal' ? 'bottom' : 'center', ...(cls === 'pal' ? {} : { rotationAlignment: 'map' as const, pitchAlignment: 'map' as const }), subpixelPositioning: true, opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map), x, y, tx: x, ty: y, key: '' }; dots.set(id, d); } if (d.key !== key) { d.key = key; const e = d.m.getElement(); e.innerHTML = draw(); e.setAttribute('aria-label', label); } d.tx = x; d.ty = y; if (!dotRaf) dotRaf = requestAnimationFrame(glide); }
+function dot(id: string, x: number, y: number, key: string, draw: () => string, cls: string, label: string) { let d = dots.get(id); if (!d) { const e = document.createElement('div'); e.className = cls; d = { m: new Marker({ element: e, anchor: cls === 'pal' ? 'bottom' : 'center', subpixelPositioning: true, opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map), x, y, tx: x, ty: y, key: '' }; dots.set(id, d); } if (d.key !== key) { d.key = key; const e = d.m.getElement(); e.innerHTML = draw(); e.setAttribute('aria-label', label); } d.tx = x; d.ty = y; if (!dotRaf) dotRaf = requestAnimationFrame(glide); }
 function glide() { dotRaf = 0; let more = false; for (const d of dots.values()) { const dx = d.tx - d.x, dy = d.ty - d.y, far = Math.hypot(dx, dy); if (far < 1e-6) continue; const k = far > .02 ? 1 : .035; d.x += dx * k; d.y += dy * k; d.m.setLngLat([d.x, d.y]); more = true; } if (more) dotRaf = requestAnimationFrame(glide); }
+const turnAll = () => { const t = Math.round(map.getPitch() / 5) * 5, mb = map.getBearing(); for (const d of dots.values()) if (d.kind) { const y = Math.round((d.b! - mb) / 5) * 5, k = `${d.kind},${y},${t}`; if (k !== d.now) { d.now = k; const c = d.m.getElement().firstElementChild as HTMLCanvasElement; if (c) paint3d(c, d.kind, y, t, 74, 1.1); } } };
 function drawPeople() {
   if (!map) return; const live0 = new Set<string>();
   for (const c of fr.circles.values()) for (const q of c.people.values()) { if (q.id === c.you || !q.share || !q.p || q.u && q.u <= Date.now()) continue; const id = 'p' + c.g.code + q.id, v = Math.round(q.p[3] / 5) * 5; live0.add(id); dot(id, q.p[0], q.p[1], `${fr.pics.has(q.f ?? '') ? q.f : ''},${q.n},${v}`, () => `${avatar(q.n, fr.pics.get(q.f ?? ''), 44)}<span>${h(q.n)}${v ? ` · ${v}` : ''}</span>`, 'pal', q.n); }
-  if (map.getZoom() > 11.5) for (const [k, { d }] of drivers) { const id = 'd' + k; live0.add(id); const k2 = Object.keys(MARKS)[d[5]] ?? 'arrow'; dot(id, d[1], d[2], k2, () => mark(k2), 'drv' + (k2 === 'arrow' ? ' ar' : ''), 'سائق'); dots.get(id)!.m.setRotation(d[3]); }
+  if (map.getZoom() > 11.5) for (const [k, { d }] of drivers) { const id = 'd' + k; live0.add(id); const k2 = Object.keys(MARKS)[d[5]] ?? 'arrow'; dot(id, d[1], d[2], k2, () => '<canvas></canvas>', 'drv', 'سائق'); const q = dots.get(id)!; q.b = d[3]; q.kind = k2; } turnAll();
   for (const [k, d] of dots) if (!live0.has(k)) { d.m.remove(); dots.delete(k); }
 }
 live.on.drivers = (room, l) => { for (const [k, v] of drivers) if (v.room === room) drivers.delete(k); for (const d of l) drivers.set(d[0], { room, d }); drawPeople(); };
@@ -590,11 +596,12 @@ async function boot() {
   (window as any).__map = map;
   map.setMissingStyleImageResolver(id => { if (map.hasImage(id)) return; const [k, n] = id === 'arrow' ? ['arrow', ''] as const : id.startsWith('h-') ? ['haz', id.slice(2)] as const : ['cat', id.slice(2)] as const; map.addImage(id, sprite(k, n, theme.dark), { pixelRatio: 2 }); });
   // pins shrink as you zoom out (a small dot over a whole governorate) and never grow past their full size
-  let size = ''; const fit = () => { const z = map.getZoom(), k = z >= 14 ? 1 : z <= 7 ? .28 : .28 + (z - 7) / 7 * .72, v = (Math.round(k * 20) / 20).toFixed(2); if (v === size) return; size = v; const c = map.getContainer(); c.style.setProperty('--ms', v); c.classList.toggle('far', k < .62); }; map.on('zoom', fit); fit();
+  let size = ''; const fit = () => { const z = map.getZoom(), k = z >= 14 ? 1 : z <= 7 ? .28 : .28 + (z - 7) / 7 * .72, v = (Math.round(k * 20) / 20).toFixed(2); if (v + (z < 12.5) === size) return; size = v + (z < 12.5); const c = map.getContainer(); c.style.setProperty('--ms', v); c.classList.toggle('far', k < .62); c.classList.toggle('high', z < 12.5); }; map.on('zoom', fit); fit();
   map.once('load', redraw);
   // the data licence asks for a visible credit: plain small text, not something that looks like a warning
   const cr = document.createElement('a'); cr.className = 'credit'; cr.href = 'https://www.openstreetmap.org/copyright'; cr.target = '_blank'; cr.rel = 'noopener'; cr.dir = 'ltr'; cr.textContent = '© OpenStreetMap'; $('#map').after(cr);
   map.on('dragstart', () => { if (follow) { follow = false; wantLocate = false; unpin(); if (track) { if (screen === 'nav') navUI(); } else if (screen === 'home') home(); } });
+  map.on('rotate', turnAll); map.on('pitch', turnAll);
   map.on('moveend', () => { if (camera) return; relief(); drawPeople(); clearTimeout(hazT); hazT = window.setTimeout(drawHaz, 250); if (track) return; const c = map.getCenter(); S.view = [c.lng, c.lat, map.getZoom()]; save(); rooms(); });
   const tap = (p: any, ll: any, long: boolean) => { if (track) return; if (screen === 'routes') { const r = map.queryRenderedFeatures([[p.x - 12, p.y - 12], [p.x + 12, p.y + 12]], { layers: ['alt'] })[0]; if (r) { chosen = r.properties.i; showRoutes(false); } return; }
     const f = map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers: ['ppl', 'poi', 'hood', 'town', 'village'].filter(l => map.getLayer(l)) })[0]; if (f && !long) { const g = (f.geometry as any).coordinates; return pick({ n: f.properties.n, x: g[0], y: g[1], c: f.properties.c ?? 'area' }); } if (long) pick({ n: 'مكان على الخريطة', x: ll.lng, y: ll.lat }); else if (screen === 'place') home(); };
