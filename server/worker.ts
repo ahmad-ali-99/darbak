@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Account, api, Group, Places, places, type PeopleEnv } from './people';
 export { Account, Group, Places };
-import { check, Limit, slot, Speeds, Usual, TTL, twin, vote, type Report } from './logic';
+import { check, Limit, nowhere, slot, Speeds, Usual, TTL, twin, vote, type Report } from './logic';
 interface Env extends PeopleEnv { ROOM: DurableObjectNamespace<Room>; ORIGINS?: string; /** shorter timers, for tests only */ TICK_MS?: string; KEEP_MS?: string; /** how often one address may call in a minute; CODES is for anything that could be guessed */ CALLS?: RateLimit; CODES?: RateLimit }
 const ROOMS = /^IQ-(BG|BA|NI|AR|SU|DA|KI|AN|SD|DI|BB|KA|NA|QA|WA|DQ|MA|MU|HA)$/;
 const SAFE: Record<string, string> = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" };
@@ -79,7 +79,7 @@ export class Room extends DurableObject<Env> {
     if (m.t === 'spd') { if (!Array.isArray(m.s)) return; m.s = this.passable(me.id, m.s, now); this.speeds.add(me.id, m.s, now, me.ip); this.remember(w, me, m.s, now); this.soon(); this.plan(); return; }
     if (m.t === 'drv') { const ok = Array.isArray(m.d) && m.d.length === 7 && m.d.every(Number.isFinite) && m.d[0] > 38.7 && m.d[0] < 48.8 && m.d[1] > 29 && m.d[1] < 37.5; if (ok && !me.d) w.send(JSON.stringify({ t: 'me', id: me.id.slice(0, 8) })); if (ok) me.d = [+m.d[0].toFixed(4), +m.d[1].toFixed(4), Math.round(m.d[2] / 10) * 10, Math.max(0, Math.min(220, Math.round(m.d[3]))), m.d[4] & 15, m.d[5] & 15, Math.min(99, m.d[6] | 0), now]; else delete me.d; w.serializeAttachment(me); return this.show(); }
     if (m.t === 'vote') { const r = this.reports.get(m.id); if (r && this.votes.ok(me.ip, now)) this.cast(r, me, !!m.up, now); return; }
-    if (m.t !== 'rep' || !check(m)) return;
+    if (m.t !== 'rep' || !check(m)) return; if (nowhere(m.x, m.y)) return w.send(JSON.stringify({ t: 'err', m: 'place' }));
     const t = twin(this.reports.values(), m); if (t) return this.cast(t, me, true, now);
     if ((this.bad[me.ip] ?? 0) >= 4 || !this.mine.ok(me.id, now) || !this.rep.ok(me.ip, now)) return w.send(JSON.stringify({ t: 'err', m: 'limit' }));
     const r: Report = { id: crypto.randomUUID().slice(0, 12), k: m.k, x: +m.x.toFixed(5), y: +m.y.toFixed(5), key: m.key, at: now, exp: now + TTL[m.k], up: 1, down: 0 };
@@ -94,6 +94,7 @@ export class Room extends DurableObject<Env> {
     w.serializeAttachment({ ...me, s: [...m.values()].slice(-40) } satisfies Me);
   }
   private cast(r: Report, me: Me, up: boolean, now: number) {
+    if (up && nowhere(r.x, r.y)) return; // what was put there before this rule runs out by itself
     // one "still there" and one "gone" per person. People behind one connection count once: nobody confirms or removes a report alone from several windows
     const s = up ? '+' : '-'; let v = this.voted.get(r.id); if (!v) this.voted.set(r.id, v = []);
     if (!up && r.up === 1 && v[0] === me.id + '+') return this.kill(r.id); // whoever sent it by mistake takes it back

@@ -528,9 +528,11 @@ live.onError(m => { if (m === 'limit') toast('بلغت الحد الأقصى ل�
 const back = () => { if (track) navUI(); else home(); };
 function reportSheet() {
   if (!live.enabled) return toast('البلاغات المباشرة غير مفعّلة في هذه النسخة بعد');
-  const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat };
-  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>ماذا يوجد أمامك؟</h2>${me ? '' : '<p>يُسجَّل في وسط الخريطة</p>'}</div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="grid">${Object.keys(KIND).map(k => `<button class="kind" data-a="k" data-k="${k}"><span style="--c:${RC[k]}">${icon(k)}</span>${KIND[k]}</button>`).join('')}</div></div></div>`,
-    { x: back, k: async b => { const g = regionAt(p.x, p.y); if (!g) return toast('الموقع خارج العراق'); await graph(); await graph(g); const m = await call('match', p.x, p.y, me && me.v > 2 ? me.h : -1); if (!m) return toast('لا يوجد شارع قريب من هذا المكان'); live.report(g.id, { k: b.dataset.k!, x: m.x, y: m.y, key: m.key }); earn(10); back(); toast(live.state() === 'on' ? 'وصل بلاغك، شكرًا لك' : 'لا يوجد اتصال حاليًا. سيُرسل البلاغ عند عودة الإنترنت'); } }, track ? 'nav' : 'over');
+  // a report belongs to the place where you are. Without one it would land on a street nobody complained about
+  if (!me || Date.now() - me.at > 120_000) { toast('يلزم تحديد موقعك أولًا، ليصل البلاغ إلى مكانه الصحيح'); return locate(); } if (me.acc > 150) return toast('إشارة الموقع ضعيفة الآن. حاول بعد لحظات');
+  const p = me;
+  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>ماذا يوجد أمامك؟</h2></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="grid">${Object.keys(KIND).map(k => `<button class="kind" data-a="k" data-k="${k}"><span style="--c:${RC[k]}">${icon(k)}</span>${KIND[k]}</button>`).join('')}</div></div></div>`,
+    { x: back, k: async b => { const g = regionAt(p.x, p.y); if (!g) return toast('الموقع خارج العراق'); await graph(); await graph(g); const m = await call('match', p.x, p.y, me && me.v > 2 ? me.h : -1); if (!m) return toast('لا يوجد شارع قريب من هذا المكان'); if (apart(p, m) > 80) return toast('لا يوجد شارع قريب من هذا المكان'); live.report(g.id, { k: b.dataset.k!, x: m.x, y: m.y, key: m.key }); earn(10); back(); toast(live.state() === 'on' ? 'وصل بلاغك، شكرًا لك' : 'لا يوجد اتصال حاليًا. سيُرسل البلاغ عند عودة الإنترنت'); } }, track ? 'nav' : 'over');
 }
 function showReport(id: string) {
   const r = reports.get(id); if (!r) return; const v = (u: boolean) => () => { live.vote(r.room, id, u); earn(3); back(); toast(u ? 'شكرًا على التأكيد' : 'شكرًا، سجّلنا أنه زال'); };

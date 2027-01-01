@@ -6,6 +6,8 @@ export const metres = (ax: number, ay: number, bx: number, by: number) => Math.h
 export function check(m: any): m is { k: string; x: number; y: number; key: number } {
   return !!m && Object.hasOwn(TTL, m.k) && Number.isFinite(m.x) && Number.isFinite(m.y) && m.x > 38.7 && m.x < 48.8 && m.y > 29 && m.y < 37.5 && Number.isInteger(m.key) && m.key >= 0 && m.key < 2 ** 32;
 }
+/** where the map opens when a phone does not know its place. Older apps let people report from there: dozens of "closed roads" on one innocent street */
+export const nowhere = (x: number, y: number) => metres(x, y, 44.387, 33.312) < 60;
 /** same thing reported nearby = a confirmation, not a second pin */
 export const twin = (all: Iterable<Report>, m: { k: string; x: number; y: number }) => { for (const r of all) if (r.k === m.k && metres(r.x, r.y, m.x, m.y) < 150) return r; };
 /** returns false when the report should disappear */

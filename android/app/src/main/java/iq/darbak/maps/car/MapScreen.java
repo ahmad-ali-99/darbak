@@ -64,7 +64,7 @@ public final class MapScreen extends Screen implements DefaultLifecycleObserver 
         super(c); map = new CarMap(c, this::onMessage); manager = c.getCarService(NavigationManager.class);
         manager.setNavigationManagerCallback(new NavigationManagerCallback() { @Override public void onStopNavigation() { map.call("stop"); } });
         getLifecycle().addObserver(this);
-        c.getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) { @Override public void handleOnBackPressed() { if (nav == null && !kind.isEmpty()) { home(); invalidate(); } else { setEnabled(false); c.getOnBackPressedDispatcher().onBackPressed(); setEnabled(true); } } });
+        c.getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) { @Override public void handleOnBackPressed() { if (!back()) { setEnabled(false); c.getOnBackPressedDispatcher().onBackPressed(); setEnabled(true); } } });
         if (!canLocate(c)) c.requestPermissions(Collections.singletonList(Manifest.permission.ACCESS_FINE_LOCATION), (ok, no) -> { if (!ok.isEmpty()) { follow(); map.call("locate"); } });
         else follow();
         voice = new Voice(c);
@@ -117,6 +117,8 @@ public final class MapScreen extends Screen implements DefaultLifecycleObserver 
         PlaceListNavigationTemplate.Builder b = new PlaceListNavigationTemplate.Builder(); String title = "دربك"; for (String[] k : KINDS) if (k[0].equals(kind)) title = k[1]; b.setTitle(title); if (!kind.isEmpty()) b.setHeaderAction(Action.BACK); if (!kind.isEmpty() && list == null) b.setLoading(true); else b.setItemList(l.build());
         return b.setActionStrip(new ActionStrip.Builder().addAction(new Action.Builder().setTitle("بحث").setIcon(icon(R.drawable.car_search)).setOnClickListener(this::search).build()).addAction(act(R.drawable.car_report, this::report)).addAction(act(R.drawable.car_map, () -> { bare = true; invalidate(); })).build()).build();
     }
+    /** one step back inside the lists; false = nothing to go back to */
+    boolean back() { if (nav != null || kind.isEmpty()) return false; home(); invalidate(); return true; }
     void near(String k) { kind = k; list = null; invalidate(); map.call("near", k); }
     private void search() { getScreenManager().push(new SearchScreen(getCarContext(), this)); }
     private void report() { getScreenManager().push(new ReportScreen(getCarContext(), this)); }
