@@ -112,6 +112,7 @@ export class Places extends KV<unknown> {
     const rev = st === 0 && r.st === 0 ? 0 : (this.get<number>('rev') ?? 0) + 1; if (rev) this.set('rev', rev); this.ctx.storage.sql.exec('UPDATE s SET st = ?, rev = ?, d = ?, by = ? WHERE id = ?', st, rev, JSON.stringify(d), who, id); return true;
   }
 }
+const MAPS = /^((www\.|maps\.)?google\.[a-z.]{2,7}|goo\.gl|maps\.app\.goo\.gl|maps\.apple(\.com)?|(www\.|ul\.)?waze\.com)$/;
 const until = (u: unknown) => Number.isFinite(u) && (u as number) > Date.now() ? Math.min(u as number, Date.now() + 7 * 86400_000) : 0;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; PLACES: DurableObjectNamespace<Places>; ROOM: { idFromName(n: string): DurableObjectId; get(i: DurableObjectId): { erase(id: string): Promise<boolean> } }; ADMIN?: string; /** name@time the account was made, separated by commas */ REVIEWERS?: string }
@@ -125,6 +126,14 @@ export async function api(op: string, req: Request, env: PeopleEnv): Promise<Res
   }
   if (op === 'group') { if (!await gate.hit('group', 30, DAY)) return J({ error: 'wait' }, 429); const kind = m.kind === 'family' ? 'family' : 'trip'; for (let i = 0; i < 5; i++) { const code = [...crypto.getRandomValues(new Uint8Array(8))].map(b => ABC[b % ABC.length]).join(''); if (await env.GROUP.getByName(code).create(text(m.name, 30), kind)) return J({ code }); } return J({ error: 'retry' }, 500); }
   if (op === 'peek') { const c = String(m.code ?? '').toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return J({ error: 'none' }, 404); if (!await gate.hit('peek', 60, 3600_000)) return J({ error: 'wait' }, 429); const g = await env.GROUP.getByName(c).peek(); return g ? J(g) : J({ error: 'none' }, 404); }
+  if (op === 'unshort') {
+    if (!await gate.hit('unshort', 120, DAY)) return J({ error: 'wait' }, 429); let u = typeof m.url === 'string' ? m.url.slice(0, 2000) : '';
+    for (let i = 0; i < 5; i++) {
+      let p: URL; try { p = new URL(u); } catch { return J({ error: 'bad' }, 400); } if (p.protocol !== 'https:' || p.port || !MAPS.test(p.hostname)) return J({ error: 'bad' }, 400);
+      if (i && !/(^|\.)goo\.gl$/.test(p.hostname)) return J({ url: u }); const r = await fetch(u, { redirect: 'manual', headers: { 'Accept-Language': 'ar,en;q=0.8' } }), to = r.headers.get('Location'); await r.body?.cancel(); if (!to) return J({ url: u });
+      const n = new URL(to, u); u = n.hostname === 'consent.google.com' ? n.searchParams.get('continue') ?? '' : n.href;
+    } return J({ url: u });
+  }
   if (op === 'feedback') { const t = typeof m.text === 'string' ? m.text.trim().slice(0, 1500) : ''; if (t.length < 3) return J({ error: 'bad' }, 400); if (!await gate.hit('feedback', 10, DAY)) return J({ error: 'wait' }, 429); await env.ACCOUNT.getByName('inbox').note(t, text(m.info, 200)); return J({ ok: true }); }
   if (op === 'suggest') { if (!await gate.hit('suggest', 60, DAY)) return J({ error: 'wait' }, 429); const r = await places(env).add(m); return J(r, r.error ? r.error === 'wait' ? 429 : 400 : 200); }
   if (op === 'mine') return J(await places(env).status(m.ids));

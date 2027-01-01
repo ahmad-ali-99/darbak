@@ -11,13 +11,14 @@ import * as geo from './geo';
 import * as live from './live';
 import { S, lite, same, save, visited, type Spot } from './store';
 import { Track, cues, level } from './nav';
-import { follow as followSite, initNative, native } from './native';
+import { canLinks, follow as followSite, handed, initNative, native, openLinks } from './native';
 import { avatar, level as rank, toNext } from './art';
 import { MARKS, paint3d, shot } from './car3d';
 import { begin as senseSteps, feel, gait } from './gait';
 import * as acc from './account';
 import * as fr from './friends';
 import * as ppl from './people';
+import { read as readLink } from './link';
 import { CAT, KIND, count, hours, people, km, kmt, mins, speak, step } from './say';
 
 const $ = (q: string, r: ParentNode = document) => r.querySelector(q) as HTMLElement;
@@ -162,7 +163,16 @@ async function pick(s: Spot, from?: () => void) {
   draw(); if (s.c !== 'gate') call('doors', s.n, me ?? s, s.x, s.y).then((d: Hit[]) => { if (d.length && sel === s && screen === 'place') { doors = d.slice(0, 8); draw(); } });
   if (!s.sub) { const a = await call('around', { x: s.x, y: s.y }); s.sub = [a.mark && a.mark !== s.n ? `قرب ${a.mark}` : '', a.area !== s.n ? a.area : '', a.town].filter((v, i, l) => v && l.indexOf(v) === i).join('، '); if (sel === s && screen === 'place') draw(); }
 }
-async function share(s: Spot) { const u = `${location.origin}${location.pathname}#p=${s.y.toFixed(5)},${s.x.toFixed(5)},${encodeURIComponent(s.n)}`; if (navigator.share) await navigator.share({ title: s.n, url: u }).catch(() => {}); else { await navigator.clipboard.writeText(u); toast('تم نسخ الرابط'); } }
+/** a place handed over by another app */
+async function arrived(text: string) {
+  let c: { x: number; y: number } = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, f = readLink(text, c);
+  if (f && 'short' in f) { toast('جارٍ فتح الموقع'); try { const { url } = await acc.post('unshort', { url: f.short }); f = readLink(url, c); } catch (e: any) { return toast(e.message); } $('.toast')?.remove(); }
+  if (!f || 'short' in f) return toast('لم نجد موقعًا في هذا الرابط'); if ('group' in f) return ask2(f.group);
+  if ('q' in f) return track ? toast(`وصلك: ${f.q}`, ['بحث', () => found(f.q, setDest)], 12000) : found(f.q);
+  if (!regionAt(f.x, f.y)) return toast('هذا الموقع خارج العراق، ودربك يغطي العراق فقط'); const s: Spot = { n: f.n || 'موقع مرسل إليك', x: f.x, y: f.y };
+  if (track) toast(`وصلك موقع: ${s.n}`, ['اذهب إليه', () => setDest(s)], 15000); else pick(s);
+}
+async function share(s: Spot) { const u = `${native ? SITE : location.origin + location.pathname}#p=${s.y.toFixed(5)},${s.x.toFixed(5)},${encodeURIComponent(s.n)}`; if (navigator.share) await navigator.share({ title: s.n, url: u }).catch(() => {}); else { await navigator.clipboard.writeText(u); toast('تم نسخ الرابط'); } }
 const KINDS = Object.keys(CAT).filter(k => !['area', 'street', 'building', 'gate', 'police', 'other'].includes(k)).concat('other');
 const choice = (id: string, v?: string) => `<select id="${id}" class="in" aria-label="نوع المكان">${v && KINDS.includes(v) ? '' : '<option value="">اختر النوع</option>'}${KINDS.map(k => `<option value="${k}" ${k === v ? 'selected' : ''}>${k === 'other' ? 'غير ذلك' : CAT[k]}</option>`).join('')}</select>`;
 const spot0 = (s: Spot) => s.n === 'مكان على الخريطة' || s.n === 'مكانك الحالي';
@@ -487,10 +497,10 @@ function settings() { tabAt = 'set';
   page('الإعدادات', `<h3>المظهر</h3><div class="box"><div class="seg" role="radiogroup" aria-label="الإضاءة">${([['auto', 'حسب الشمس'], ['day', 'نهار'], ['night', 'ليل']] as const).map(([k, n]) => `<button class="chip" role="radio" aria-checked="${S.mode === k}" aria-pressed="${S.mode === k}" data-a="mode" data-k="${k}">${n}</button>`).join('')}</div>${sw('three', 'مبانٍ وتضاريس ثلاثية الأبعاد', 'ارتفاع معظم المباني تقديري', S.three)}${sw('lite', 'الوضع الخفيف', 'أسرع وأقل استهلاكًا للبطارية', lite())}</div>
   <h3>الصوت والقيادة</h3><div class="box">${sw('voice', 'صوت الملاحة', '', S.voice)}${sw('sound', 'صوت التنبيه', 'نغمة قصيرة عند بلاغ جديد قريب منك', S.sound)}${sw('alerts', 'تنبيه الكاميرات والمطبات', 'من بيانات OpenStreetMap، وقد لا تكون كاملة', S.alerts)}${sw('traffic', 'حركة المرور على الخريطة', 'من سرعات مستخدمي دربك، وتظهر عند مرور أكثر من سيارة في الشارع', S.traffic)}</div>
   <h3>علامتك على الطريق</h3><p class="hint">تظهر لك بدل السهم، وللسائقين الآخرين إذا سمحت بذلك.</p><div class="marks" role="radiogroup" aria-label="علامتك في الرحلات">${Object.entries(MARKS).map(([k, n]) => `<button role="radio" aria-checked="${S.prof.mk === k}" data-a="mk" data-k="${k}">${shot(k)}<span>${n}</span></button>`).join('')}</div><div class="box">${sw('seen', 'إظهار علامتي للسائقين الآخرين', 'يرون علامتك وسرعتك أثناء الملاحة فقط، من دون اسمك ووجهتك، ومن دون أول الرحلة وآخرها', S.seen)}</div>
-  <h3>الخريطة من دون إنترنت</h3><div class="box">${go('packs', 'down', 'خرائط دون اتصال', 'نزّل خريطة محافظتك')}</div>
+  <h3>الخريطة من دون إنترنت</h3><div class="box">${go('packs', 'down', 'خرائط دون اتصال', 'نزّل خريطة محافظتك')}</div>${canLinks ? `\n  <h3>المواقع المرسلة إليك</h3><div class="box">${go('links', 'pin', 'فتح روابط الخرائط في دربك', 'في الصفحة التالية اضغط «إضافة رابط» واختر الكل')}</div>` : ''}
   <h3>الخصوصية والمساعدة</h3><div class="box">${sw('share', 'مشاركة سرعة السير', 'لحساب حركة المرور، من دون اسم، ومن دون بداية الرحلة ونهايتها', !!S.share)}${go('help', 'chat', 'المساعدة والملاحظات', 'أخبرنا بما يعجبك وما ينقصك')}</div>
   <p class="foot">نسخة التطبيق ${__BUILD__} · الشوارع محدّثة حتى ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation, Foursquare Labs, GeoNames (CC BY 4.0), UN OCHA</p>`,
-  { mode: b => { S.mode = b.dataset.k as any; save(); paint(); settings(); }, three: redo('three', paint), lite: () => { S.lite = !lite(); save(); paint(); settings(); }, traffic: redo('traffic', drawTraffic), voice: redo('voice'), sound: () => { S.sound = !S.sound; save(); if (S.sound) chime(); settings(); }, alerts: redo('alerts', drawHaz), share: () => { S.share = !S.share; save(); settings(); }, mk: b => { S.prof.mk = b.dataset.k!; save(); remark(); if (pos) setMe(pos.x, pos.y, pos.b, !!track); settings(); }, seen: () => { S.seen = !S.seen; save(); if (!S.seen && me) { const g = regionAt(me.x, me.y); if (g) live.beSeen(g.id, null); } settings(); }, packs: offline, help }, home);
+  { mode: b => { S.mode = b.dataset.k as any; save(); paint(); settings(); }, three: redo('three', paint), lite: () => { S.lite = !lite(); save(); paint(); settings(); }, traffic: redo('traffic', drawTraffic), voice: redo('voice'), sound: () => { S.sound = !S.sound; save(); if (S.sound) chime(); settings(); }, alerts: redo('alerts', drawHaz), share: () => { S.share = !S.share; save(); settings(); }, mk: b => { S.prof.mk = b.dataset.k!; save(); remark(); if (pos) setMe(pos.x, pos.y, pos.b, !!track); settings(); }, seen: () => { S.seen = !S.seen; save(); if (!S.seen && me) { const g = regionAt(me.x, me.y); if (g) live.beSeen(g.id, null); } settings(); }, packs: offline, links: () => openLinks(), help }, home);
 }
 function offline() {
   page('خرائط دون اتصال', `<p>يُحفظ البحث وحساب الطرق تلقائيًا. من هنا تنزّل خريطة المحافظة كاملة.</p><div class="packs"></div>`, { get: b => get(index.regions[+b.dataset.i!]), stop: b => jobs.get(index.regions[+b.dataset.i!].id)?.ac.abort(), del: async b => { await drop(index.regions[+b.dataset.i!]); packs(); } }, settings); packs();
@@ -644,6 +654,7 @@ async function boot() {
   if (m) pick({ n: decodeURIComponent(m[3] || '') || 'مكان على الخريطة', x: +m[2], y: +m[1] });
   loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); ppl.start(showPeople).then(() => { checkMine(); peekQueue(); setInterval(() => { if (!document.hidden) ppl.refresh().then(c => c && showPeople()); }, 1800000); }); loading.then(drawHaz).then(loadNear).then(sweep).catch(() => {});
   if (CAR) return initCar();
+  const Q = new URLSearchParams(location.search), sent = [Q.get('text'), Q.get('url')].filter(Boolean).join('\n') || Q.get('title'); if (sent) { history.replaceState(history.state, '', location.pathname); arrived(sent); } handed(arrived);
   followSite(() => !track && screen === 'home' && !fr.sharing().length, (m, a, f) => toast(m, [a, f], 12000));
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
   setInterval(() => { if (!document.hidden) { if (!track) paint(); else if (speedOf.size || typical.size || reports.size) reroute('live'); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);

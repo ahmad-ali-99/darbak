@@ -4,4 +4,5 @@
     <string name="title_activity_main">دربك</string>
     <string name="package_name">iq.darbak.maps</string>
     <string name="custom_url_scheme">iq.darbak.maps</string>
+    <string name="share_to">فتح الموقع في دربك</string>
 </resources>

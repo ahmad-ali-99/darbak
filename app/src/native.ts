@@ -34,3 +34,9 @@ export function follow(free: () => boolean, tell: (m: string, act: string, f: ()
   // leaving the app is the quietest moment to switch; coming back is the moment to look
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (ready && free()) U.apply().catch(() => {}); } else look(); });
 }
+/** only APKs that can open map links have this */
+export const canLinks = native && Capacitor.isPluginAvailable('Incoming'), openLinks = () => registerPlugin<{ links(): Promise<void> }>('Incoming').links();
+/** places other apps open with us, now and while we are running */
+export function handed(f: (text: string) => void) {
+  if (!native) return; const I = registerPlugin<{ take(): Promise<{ text: string }>; addListener(e: 'place', f: () => void): Promise<unknown> }>('Incoming'), take = () => I.take().then(r => { if (r.text) f(r.text); }).catch(() => { /* an older APK */ }); I.addListener('place', take).catch(() => {}); take();
+}
