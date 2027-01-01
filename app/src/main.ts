@@ -93,7 +93,7 @@ const row = (o: { ic: string; c?: string; t: string; s?: string; d?: string; a: 
 // ---------- sized for the screen ----------
 /** A phone is read from a hand away, a car's screen from an arm away. The page is laid out with fewer points and shown larger:
  *  words, buttons, icons and the map's own names grow together and stay sharp. Wide screens get a fixed frame: buttons, panel, map. */
-const WIDE = matchMedia('(orientation: landscape) and (min-width: 600px) and (max-height: 640px)'), SIZES = [1, 1.18, 1.38], canSize = !CAR && (!native || !!phone) && matchMedia('(pointer: coarse)').matches;
+const WIDE = matchMedia('(orientation: landscape) and (min-width: 600px) and (max-height: 640px)'), SIZES = [1, 1.18, 1.38], canSize = !CAR && (native ? !!phone : matchMedia('(pointer: coarse)').matches); // some car units say they have a mouse, so the app does not ask
 /** how much larger than laid out. In a car the shell has already done it, and says how much */
 let K = CAR ? +(new URLSearchParams(location.search).get('k') ?? 1) || 1 : 1, width0 = 0, unit = localStorage.getItem('darbak-unit') === '1';
 const ratio = () => Math.min(devicePixelRatio * (CAR ? 1 : K), lite() ? 1.5 : 2.5), names = () => CAR ? 1.12 : WIDE.matches && unit ? 1.08 : 1;
