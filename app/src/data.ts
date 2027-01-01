@@ -1,7 +1,9 @@
 /** All map data access. One rule: look on the phone first, then the network. */
 import { addProtocol } from 'maplibre-gl';
 import { PMTiles, type Source, type RangeResponse } from 'pmtiles';
-export const DATA: string = new URL((import.meta.env.VITE_DATA_URL as string) || 'data/', document.baseURI).href;
+/** the website; the Android app keeps itself equal to it */
+export const SITE = 'https://ahmad-ali-99.github.io/darbak/';
+export const DATA: string = new URL((import.meta.env.VITE_DATA_URL as string) || 'data/', location.origin === 'https://localhost' ? SITE : document.baseURI).href;
 export interface Region { id: string; i: number; ar: string; box: number[]; c: number[]; size: number; bsize: number }
 export interface Index { v: string; date: string; regions: Region[]; own: Record<string, number[][]>; base: number; terrain: number }
 export let index: Index;

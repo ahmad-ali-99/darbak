@@ -16,7 +16,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: |
-          cd app && npm ci && VITE_DATA_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/" npx vite build && npx cap sync android
+          cd app && npm ci && DARBAK_T=1 npx vite build && npx cap sync android
           cd ../android && bash ./gradlew -q assembleDebug; mkdir -p /tmp/t /tmp/shots && cd /tmp/t && npm init -y >/dev/null && npm i playwright
       - uses: reactivecircus/android-emulator-runner@v2
         with:

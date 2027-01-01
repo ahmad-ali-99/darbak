@@ -43,7 +43,10 @@ final class CarMap implements SurfaceCallback {
         show = new Presentation(car, display.getDisplay());
         Context c = show.getContext(); web = new WebView(c);
         web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setGeolocationEnabled(true); web.getSettings().setMediaPlaybackRequiresUserGesture(false);
-        WebViewAssetLoader loader = new WebViewAssetLoader.Builder().setDomain("localhost").addPathHandler("/", p -> new WebViewAssetLoader.AssetsPathHandler(c).handle("public/" + (p.isEmpty() ? "index.html" : p))).build();
+        // the same version as the phone screen: updated files when there are any, else those in the APK
+        java.io.File live = iq.darbak.maps.Update.current(car);
+        WebViewAssetLoader.PathHandler files = live == null ? null : new WebViewAssetLoader.InternalStoragePathHandler(c, live);
+        WebViewAssetLoader loader = new WebViewAssetLoader.Builder().setDomain("localhost").addPathHandler("/", p -> { String f = p.isEmpty() ? "index.html" : p; return files != null ? files.handle(f) : new WebViewAssetLoader.AssetsPathHandler(c).handle("public/" + f); }).build();
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return loader.shouldInterceptRequest(r.getUrl()); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith(ORIGIN + "/"); }

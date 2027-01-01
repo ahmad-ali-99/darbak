@@ -5,13 +5,13 @@ import glWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { makeStyle } from './style';
 import { palette } from './sun';
 import { CATC, RC, icon, sprite } from './icons';
-import { config, download, drop, has, index, initTiles, loadIndex, packFiles, regionAt, sweep, type Region } from './data';
+import { config, download, drop, has, index, initTiles, loadIndex, packFiles, regionAt, sweep, type Region, SITE } from './data';
 import { allPlaces, call, graph, route, type Hit, type Route } from './brain';
 import * as geo from './geo';
 import * as live from './live';
 import { S, lite, same, save, visited, type Spot } from './store';
 import { Track, cues, level } from './nav';
-import { initNative, native } from './native';
+import { follow as followSite, initNative, native } from './native';
 import { avatar, level as rank, mark, MARKS, toNext } from './art';
 import * as acc from './account';
 import * as fr from './friends';
@@ -506,7 +506,7 @@ let tab: 'family' | 'trip' = 'family';
 const SPANS: [number, string][] = [[0, 'دائمًا'], [15, '15 دقيقة'], [60, 'ساعة'], [180, '3 ساعات'], [480, '8 ساعات']];
 /** how long to keep sharing; picking a time starts a fresh countdown */
 const spans = (g?: fr.Saved, now = 0) => { const left = g?.until ? (g.until - Date.now()) / 60000 : 0, on = g ? (g.until ? [...SPANS].slice(1).find(q => left <= q[0] + .01)?.[0] ?? 480 : 0) : now; return `<div class="spans" role="radiogroup" aria-label="مدة المشاركة">${SPANS.map(([m, n]) => `<button class="chip" role="radio" aria-checked="${m === on}" aria-pressed="${m === on}" data-a="span" data-m="${m}" data-k="${g?.code ?? ''}">${n}</button>`).join('')}</div>`; };
-const link = (c: string) => `${native ? 'https://ahmad-ali-99.github.io/darbak/' : location.origin + location.pathname}#g=${c}`;
+const link = (c: string) => `${native ? SITE : location.origin + location.pathname}#g=${c}`;
 function crew() { tabAt = 'crew';
   const list = S.groups.filter(g => g.kind === tab), card = (g: fr.Saved) => { const c = fr.circles.get(g.code), me0 = c?.you, ppl = [...c?.people.values() ?? []].sort((a, b) => +(b.id === me0) - +(a.id === me0) || +b.on - +a.on); return `<div class="box crew"><div class="hd"><div><h2>${h(g.name || (g.kind === 'family' ? 'العائلة' : 'مجموعة السفر'))}</h2><p>الرمز: <bdi class="cd">${g.code}</bdi>${c?.exp ? ` · تنتهي بعد ${mins((c.exp - Date.now()) / 1000, true)}` : ''}</p></div><button class="tool" data-a="inv" data-k="${g.code}">${icon('share')}دعوة</button><button class="tool" data-a="quit" data-k="${g.code}">${icon('exit')}مغادرة</button></div>
     <div class="set"><div class="m">مشاركة موقعي مع هذه المجموعة<small>${!g.share ? 'لا يرون مكانك الآن' : g.until ? `تتوقف وحدها بعد ${mins((g.until - Date.now()) / 1000, true)}` : 'دائمة، حتى توقفها أنت'}</small></div><button class="sw" role="switch" aria-checked="${g.share}" aria-label="مشاركة موقعي" data-a="shr" data-k="${g.code}"></button></div>${g.share ? spans(g) : ''}
@@ -604,6 +604,7 @@ async function boot() {
   if (m) pick({ n: decodeURIComponent(m[3] || '') || 'مكان على الخريطة', x: +m[2], y: +m[1] });
   loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); ppl.start(showPeople).then(() => { checkMine(); peekQueue(); setInterval(() => { if (!document.hidden) ppl.refresh().then(c => c && showPeople()); }, 1800000); }); loading.then(drawHaz).then(loadNear).then(sweep).catch(() => {});
   if (CAR) return initCar();
+  followSite(() => !track && screen === 'home' && !fr.sharing().length, (m, a, f) => toast(m, [a, f], 12000));
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
   setInterval(() => { if (!document.hidden) { if (!track) paint(); else if (speedOf.size || typical.size || reports.size) reroute('live'); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', pad);
   if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; const born = Date.now(); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track && Date.now() - born < 20000 && screen === 'home') return location.reload(); /* just opened: switch to the new version by itself */ if (had && !track) toast('تتوفر نسخة أحدث', ['فتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }

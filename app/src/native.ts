@@ -4,6 +4,7 @@ import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation';
 import { setProvider } from './geo';
 import { setSpeaker } from './say';
+import { SITE } from './data';
 export const native = Capacitor.isNativePlatform();
 export function initNative() {
   if (!native) return; const BG = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
@@ -13,4 +14,23 @@ export function initNative() {
     return () => { off = true; if (id) BG.removeWatcher({ id }); };
   });
   setSpeaker(t => { TextToSpeech.stop().catch(() => {}).then(() => TextToSpeech.speak({ text: t, lang: 'ar', rate: 1, category: 'playback' })).catch(() => {}); });
+}
+interface App { v: string; t: number; level: number; files: [string, string, number][] }
+interface Up { info(): Promise<{ level: number; bad: string }>; ok(): Promise<void>; fetch(o: { base: string; v: string; files: App['files']; app: string }): Promise<void>; apply(): Promise<void> }
+/** The Android app follows the website by itself. free(): nothing would be interrupted right now. */
+export function follow(free: () => boolean, tell: (m: string, act: string, f: () => void) => void) {
+  if (!native) return; const U = registerPlugin<Up>('Update'), born = Date.now(); let ready = '', busy = false, told = false;
+  const look = async () => {
+    if (busy || ready || !navigator.onLine) return; busy = true;
+    try {
+      const [mine, site, me]: [App, App, { level: number; bad: string }] = await Promise.all([fetch('app.json').then(r => r.json()), fetch(`${SITE}app.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()), U.info()]);
+      if (site.v === mine.v || site.t <= mine.t || site.v === me.bad) return;
+      if (site.level > me.level) { if (!told) { told = true; tell('تتوفر نسخة جديدة من التطبيق', 'تنزيلها', () => window.open(SITE, '_system')); } return; }
+      await U.fetch({ base: SITE, v: site.v, files: site.files, app: JSON.stringify(site) }); ready = site.v;
+      if (free() && (document.hidden || Date.now() - born < 25000)) await U.apply(); else if (!told) { told = true; tell('تتوفر نسخة أحدث', 'فتحها', () => U.apply()); }
+    } catch { /* offline, or the site is being published right now: next time */ } finally { busy = false; }
+  };
+  U.ok().catch(() => {}); setTimeout(look, 2500); setInterval(look, 1800000);
+  // leaving the app is the quietest moment to switch; coming back is the moment to look
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (ready && free()) U.apply().catch(() => {}); } else look(); });
 }
