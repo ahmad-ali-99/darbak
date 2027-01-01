@@ -88,10 +88,11 @@ const fab = (a: string, i: string, l: string, on = false) => `<button class="fab
 const row = (o: { ic: string; c?: string; t: string; s?: string; d?: string; a: string; i?: number }) => `<button class="row" data-a="${o.a}" data-i="${o.i ?? ''}"><span class="b" style="--c:${o.c ?? '#0a7f8c'}">${icon(o.ic)}</span><span class="m"><b>${h(o.t)}</b><small>${h(o.s ?? '')}</small></span><span class="d">${h(o.d ?? '')}</span></button>`;
 
 // ---------- theme ----------
-let theme = { key: '', dark: false }, carDark: boolean | null = null; // the car decides day or night on its own screen
+let theme = { key: '', dark: false }, carDark: boolean | null = CAR && new URLSearchParams(location.search).has('dark') ? new URLSearchParams(location.search).get('dark') === '1' : null, later = false; // the car decides day or night on its own screen
 function paint(force = false) {
   const c = map?.getCenter(), t = palette(carDark === null ? S.mode : carDark ? 'night' : 'day', c?.lng, c?.lat), key = JSON.stringify(t.p) + S.three + lite(); document.documentElement.classList.toggle('dark', t.dark);
-  if (!force && key === theme.key) return; const flip = t.dark !== theme.dark; theme = { key, dark: t.dark };
+  if (!force && key === theme.key) return; if (map && !map.style?._loaded) { if (!later) { later = true; map.once('style.load', () => { later = false; paint(); }); } return; } // the first style is still on its way
+  const flip = t.dark !== theme.dark; theme = { key, dark: t.dark };
   const st = makeStyle(t.p, t.sun, { three: S.three && !lite(), lite: lite(), dark: t.dark, data: kept });
   if (!map) return st; if (flip) for (const i of map.listImages()) map.removeImage(i); map.setStyle(st, { diff: true }); terrainOn = null; map.once('styledata', relief); return st;
 }
