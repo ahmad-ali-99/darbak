@@ -1,8 +1,8 @@
 const { _android } = require('playwright'), { execSync } = require('child_process'); const sh = c => execSync('adb ' + c, { encoding: 'utf8' }); const PK = 'iq.darbak.maps', shot = n => execSync(`adb exec-out screencap -p > /tmp/shots/${n}.png`);
-const nap = ms => new Promise(r => setTimeout(r, ms)), fix = (x, y, v = 0) => sh(`emu geo fix ${x} ${y} 34 8 ${v}`);
+let page; const nap = ms => new Promise(r => setTimeout(r, ms)), fix = (x, y, v = 0) => sh(`emu geo fix ${x} ${y} 34 8 ${v}`);
 (async () => {
   sh(`install -r -g "${process.argv[2]}"`); fix(44.34, 33.31); sh(`shell am start -W -n ${PK}/.MainActivity`);
-  const [d] = await _android.devices(), w = await d.webView({ pkg: PK }, { timeout: 60000 }), p = await w.page(); p.on('pageerror', e => console.log('PAGE ERROR', e.message));
+  const [d] = await _android.devices(), w = await d.webView({ pkg: PK }, { timeout: 60000 }), p = page = await w.page(); p.on('pageerror', e => console.log('PAGE ERROR', e.message));
   await p.waitForSelector('.bar', { timeout: 60000 }); for (let i = 0; i < 12; i++) { fix(44.34 + i * 1e-6, 33.31); await nap(1500); } shot('1-home'); console.log('home ok; webview', await p.evaluate(() => navigator.userAgent.match(/Chrome\/\d+/)[0]));
   // the APK under test pretends to be old (t = 1): it must turn into the website's version by itself, and survive a broken one
   const ver = () => p.evaluate(async () => { const a = await (await fetch('app.json')).json(); return a.t; }), up = async () => { for (let i = 0; i < 60; i++) { try { if (await p.$('.go1')) return true; } catch { } await nap(1000); } return false; };
@@ -21,4 +21,4 @@ const nap = ms => new Promise(r => setTimeout(r, ms)), fix = (x, y, v = 0) => sh
   const left = () => p.$eval('.eta p', e => e.innerText); for (const q of S.slice(0, 30)) { fix(q[0], q[1], 27); await nap(900); } console.log('driving:', await left(), '|', (await p.$eval('.turn', e => e.innerText)).replace(/\n/g, ' ')); shot('4-nav');
   sh('shell input keyevent KEYCODE_SLEEP'); await nap(2000); for (const q of S.slice(30, 70)) { fix(q[0], q[1], 27); await nap(900); } const off = await left().catch(e => 'page asleep'); console.log('screen off, still following:', off); console.log('service:', /BackgroundGeolocationService/.test(sh(`shell dumpsys activity services ${PK}`)));
   sh('shell input keyevent KEYCODE_WAKEUP'); sh('shell wm dismiss-keyguard'); await nap(3000); shot('5-after-screen-off'); console.log('after wake:', await left()); const crash = sh('logcat -d -b crash'); if (crash.includes(PK)) { console.log(crash.slice(0, 3000)); process.exit(1); } await d.close();
-})().catch(e => { try { shot('error'); } catch {} console.log(String(e).slice(0, 1500)); console.log(sh('logcat -d -b crash').slice(0, 3000)); process.exit(1); });
+})().catch(async e => { try { shot('error'); } catch {} console.log(String(e).slice(0, 900)); if (page) console.log('PAGE', await Promise.race([page.evaluate(() => [location.href, document.body.innerText.slice(0, 300), window.__update, !!window.__map].join(' | ')), nap(8000)]).catch(x => String(x).slice(0, 200))); console.log(sh('logcat -d').split('\n').filter(l => /Capacitor|chromium|ANR|iq\.darbak|lowmemory/i.test(l)).slice(-70).map(l => 'LOG ' + l.slice(6, 260)).join('\n')); console.log(sh('logcat -d -b crash').slice(0, 3000)); process.exit(1); });

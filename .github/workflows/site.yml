@@ -1,6 +1,6 @@
 # App + map data -> GitHub Pages. APK -> same site, when a signing key is set.
 name: site
-on: { push: { branches: [main] }, workflow_dispatch: {} }
+on: { push: { branches: [main], paths-ignore: ['app/e2e/**', '.github/workflows/android-test.yml', 'server/**'] }, workflow_dispatch: {} }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: site, cancel-in-progress: true }
 jobs:
