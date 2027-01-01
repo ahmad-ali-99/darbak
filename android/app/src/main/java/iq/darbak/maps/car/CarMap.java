@@ -58,6 +58,8 @@ final class CarMap implements SurfaceCallback {
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface public void post(String s) { ui.post(() -> { try { listener.onMessage(new JSONObject(s)); } catch (Exception ignored) { } }); }
         }, "CarHost");
+        // a window opened from a service is drawn without the GPU unless asked: the map itself would stay empty
+        show.getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         show.setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         show.show(); web.loadUrl(ORIGIN + "/?car=2"); // 2: this shell brings its own GPS and voice
     }
