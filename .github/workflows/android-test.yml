@@ -6,8 +6,11 @@ on:
 permissions: { contents: read }
 jobs:
   emulator:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # the car's window needs a renderer that can really draw the map; the phone's walk is steadier on the plain one
+    strategy: { fail-fast: false, matrix: { include: [{ part: car, gpu: swangle_indirect }, { part: phone, gpu: swiftshader_indirect }] } }
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,10 +27,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           script: |
-            bash app/e2e/car.sh "$PWD/android/app/build/outputs/apk"
-            cp app/e2e/android.cjs /tmp/t/ && node /tmp/t/android.cjs "$PWD/android/app/build/outputs/apk/debug/app-debug.apk"
+            if [ "${{ matrix.part }}" = car ]; then bash app/e2e/car.sh "$PWD/android/app/build/outputs/apk"; else cp app/e2e/android.cjs /tmp/t/ && node /tmp/t/android.cjs "$PWD/android/app/build/outputs/apk/debug/app-debug.apk"; fi
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: android-shots, path: /tmp/shots }
+        with: { name: 'android-shots-${{ matrix.part }}', path: /tmp/shots }
