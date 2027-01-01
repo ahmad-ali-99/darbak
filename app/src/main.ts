@@ -35,13 +35,15 @@ function toast(t: string, act?: [string, () => void], ms = 4200) {
 }
 /** render a panel; data-a attributes are the actions */
 function panel(html: string, acts: Record<string, (el: HTMLElement) => void>, s: Screen) {
-  screen = s; ui.innerHTML = html; const go = (e: Event) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b && ui.contains(b)) acts[b.dataset.a!]?.(b); };
+  const calm = !!$('.sheet', ui) && !html.includes('sheet full'); screen = s; ui.innerHTML = html; if (calm) $('.sheet', ui)?.classList.add('calm'); const go = (e: Event) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b && ui.contains(b)) acts[b.dataset.a!]?.(b); };
   ui.onclick = go; if (map) unpin(); liveTag(); requestAnimationFrame(pad);
 }
 const padding = () => { const s = $('.dock', ui)?.offsetHeight ?? 0; if (area) return { left: area[0], top: area[1] + (track ? (area[3] - area[1]) * .4 : 0), right: innerWidth - area[2], bottom: innerHeight - area[3] }; return innerWidth >= 760 ? { left: 0, right: 420, top: 0, bottom: 0 } : { bottom: Math.min(s, innerHeight * .6), top: screen === 'nav' ? innerHeight * .34 : 0, left: 0, right: 0 }; };
 /** setPadding cancels a running camera move, so wait for it to finish */
 const pad = () => { if (!map) return; if (map.isMoving()) map.once('moveend', () => requestAnimationFrame(pad)); else { const a = map.getPadding(), b = padding(); if (Object.keys(b).some(k => Math.abs((a as any)[k] - (b as any)[k]) > 1)) map.setPadding(b); } };
-const fly = (o: any) => { flying = performance.now() + (o.duration ?? 900) + 120; unpin(); requestAnimationFrame(() => requestAnimationFrame(() => map.easeTo({ duration: 900, ...o, padding: padding() }))); };
+/** slow in, slow out: the eye can follow where the map is going */
+const SOFT = (t: number) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+const fly = (o: any) => { o = { duration: 1500, easing: SOFT, ...o }; flying = performance.now() + o.duration + 120; unpin(); requestAnimationFrame(() => requestAnimationFrame(() => map.easeTo({ ...o, padding: padding() }))); };
 const fab = (a: string, i: string, l: string, on = false) => `<button class="fab ${on ? 'on' : ''}" data-a="${a}" aria-label="${l}">${icon(i)}</button>`;
 const row = (o: { ic: string; c?: string; t: string; s?: string; d?: string; a: string; i?: number }) => `<button class="row" data-a="${o.a}" data-i="${o.i ?? ''}"><span class="b" style="--c:${o.c ?? '#0a7f8c'}">${icon(o.ic)}</span><span class="m"><b>${h(o.t)}</b><small>${h(o.s ?? '')}</small></span><span class="d">${h(o.d ?? '')}</span></button>`;
 
@@ -99,7 +101,7 @@ let loading: Promise<void> = Promise.resolve();
 let sel: Spot | null = null, selMark: Marker | null = null;
 function flag(s: Spot) { selMark?.remove(); const e = document.createElement('div'); e.className = 'dest'; e.innerHTML = icon('pin'); selMark = new Marker({ element: e, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([s.x, s.y]).addTo(map); }
 async function pick(s: Spot) {
-  sel = s; follow = false; flag(s); fly({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.5), pitch: S.three ? 45 : 0, duration: 900 });
+  sel = s; follow = false; flag(s); fly({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.5), pitch: S.three ? 45 : 0 });
   let more = false; const draw = () => { const k = S.saved.some(q => same(q, s)); panel(`<div class="dock"><div class="sheet slim"><div class="hd"><div><h2>${h(s.n)}</h2><p class="one">${h([s.c && CAT[s.c], s.sub, s.hrs && hours(s.hrs), me && kmt(Math.hypot((s.x - me.x) * .84, s.y - me.y) * 111195) + ' منك'].filter(Boolean).join(' · '))}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
     <div class="tools"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button><button class="tool ${k ? 'on' : ''}" data-a="save" aria-pressed="${k}">${icon('star')}${k ? 'محفوظ' : 'حفظ'}</button><button class="tool" data-a="share">${icon('share')}مشاركة</button><button class="tool" data-a="more" aria-expanded="${more}">${icon('plus')}المزيد</button></div>
     ${more ? `<div class="chips">${s.ph ? `<a class="chip" style="color:inherit;text-decoration:none" href="tel:${h(s.ph.replace(/[^+\d]/g, ''))}">${icon('phone')}اتصال</a>` : ''}<button class="chip" data-a="home">${icon('home')}تعيين كمنزل</button><button class="chip" data-a="work">${icon('work')}تعيين كعمل</button><button class="chip" data-a="fix">${icon('edit')}تصحيح أو إضافة</button></div>` : ''}</div></div>`,
@@ -164,17 +166,17 @@ function showRoutes(fit: boolean) {
   <p class="note">${h([cb.known > .05 ? `مرور مباشر على ${Math.round(cb.known * 100)}% من الطريق` : learned ? 'الوقت حسب زحمة هذه الساعة المعتادة' : typical.size + speedOf.size ? 'لا زحمة مسجلة على هذا الطريق' : 'الوقت دون احتساب الزحمة، لا بيانات بعد', rep ? `${count(rep)} على الطريق` : ''].filter(Boolean).join(' · '))}</p>
   <div class="tools"><button class="btn go" data-a="go">${icon('follow')}ابدأ</button><button class="tool" data-a="plan">${icon('plus')}توقف</button><button class="tool" data-a="way">${icon('fuel')}بالطريق</button><button class="tool" data-a="steps">${icon('layers')}الخطوات</button><button class="tool ${S.avoid ? 'on' : ''}" data-a="opt2">${icon('edit')}خيارات</button></div></div></div>`,
     { x: () => pick(s), opt: b => { chosen = +b.dataset.i!; showRoutes(false); }, go: begin, plan: tripPlan, way: () => onWay(), opt2: options, steps: () => steps(routes[chosen]) }, 'routes');
-  drawRoutes(); if (fit) requestAnimationFrame(() => { const a = routes.flatMap(r => new Track(r).pts), X = a.map(p => p[0]), Y = a.map(p => p[1]); map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: { top: 80, left: 36, right: 36, bottom: 30 }, pitch: 0, bearing: 0, duration: 900, maxZoom: 16 }); });
+  drawRoutes(); if (fit) requestAnimationFrame(() => { const a = routes.flatMap(r => new Track(r).pts), X = a.map(p => p[0]), Y = a.map(p => p[1]); map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: { top: 80, left: 36, right: 36, bottom: 30 }, pitch: 0, bearing: 0, duration: 1600, easing: SOFT, maxZoom: 16 }); });
 }
 const MI = (k: string) => 'm-' + k;
 function steps(r: Route) { panel(`<div class="sheet full"><div class="hd"><div><h2>خطوات الطريق</h2></div><button class="cl" data-a="x" aria-label="رجوع">${icon('x')}</button></div><div class="list">${r.s.map(s => `<div class="row"><span class="b">${icon(MI(s.k))}</span><span class="m"><b style="white-space:normal">${h(step(s))}</b></span><span class="d">${s.d ? kmt(s.d) : ''}</span></div>`).join('')}</div></div>`, { x: () => showRoutes(false) }, 'over'); }
 
 // ---------- navigation ----------
-let track: Track | null = null, off = 0, said = new Set<string>(), shown = 0, raf = 0, lastFrame = 0, bear = 0, busy = false, lock: any = null, limit = 0, asked = 0, haz: { k: string; s: number }[] = [], warned = new Set<string>(), over = 0, trip = { t0: 0, m: 0, max: 0, last: null as geo.Fix | null };
+let track: Track | null = null, off = 0, said = new Set<string>(), shown = 0, raf = 0, lastFrame = 0, bear = 0, busy = false, lock: any = null, limit = 0, asked = 0, haz: { k: string; s: number }[] = [], warned = new Set<string>(), over = 0, stray = 0, turned = 0, trip = { t0: 0, m: 0, max: 0, last: null as geo.Fix | null };
 const lookAhead = async () => { const t = track; if (!t) return; warned.clear(); haz = await call('hazardsOn', t.pts).catch(() => []); };
 async function begin() {
   const r = routes[chosen]; if (!r || !me) return; track = new Track(r); routes = []; follow = true; off = 0; said.clear(); shown = 0; bear = track.at(5).b; trip = { t0: Date.now(), m: 0, max: 0, last: null }; over = 0; lookAhead(); geo.navigating(true);
-  if (S.share === null && live.enabled && !CAR) consent(); else navUI(); if (S.voice) speak(step(r.s[0])); keepAwake(); drawNav(); chunk = -1; zoomTo = 17; relief(); wake(); onFix(me);
+  if (S.share === null && live.enabled && !CAR) consent(); else navUI(); if (S.voice) speak(step(r.s[0])); keepAwake(); drawNav(); chunk = -1; zoomTo = 17.1; trail = []; trailAt = 0; relief(); fly({ center: [me.x, me.y], zoom: 17.1, bearing: bear, pitch: S.three ? 52 : 36, duration: 2000 }); wake(); onFix(me);
 }
 function consent() {
   panel(`<div class="dock"><div class="sheet"><h2>هل تشارك سرعتك لتحسين بيانات المرور؟</h2><p>نرسل سرعة السير على الشارع فقط، من دون اسمك أو رقمك، ولا نرسل أول 300 متر وآخر 300 متر من رحلتك. يمكنك إيقافها من الإعدادات.</p><div class="acts"><button class="btn go" data-a="y">موافق</button><button class="btn" data-a="n">لا</button></div></div></div>`, { y: () => { S.share = true; save(); navUI(); }, n: () => { S.share = false; save(); navUI(); } }, 'nav');
@@ -183,7 +185,7 @@ async function keepAwake() { try { lock = await (navigator as any).wakeLock?.req
 document.addEventListener('visibilitychange', () => { if (!document.hidden && track) keepAwake(); });
 function stopNav(done = false) {
   const far = trip.m > 400, end = sel; if (far) { S.trips.n++; S.trips.m += trip.m; S.trips.s += (Date.now() - trip.t0) / 1000; if (me) S.parked = { n: 'سيارتي', x: me.x, y: me.y, c: 'parking', at: Date.now() }; save(); }
-  track = null; host({ t: 'end' }); put('near', []); chunk = -1; lock?.release?.(); lock = null; geo.navigating(false); follow = false; meMark?.getElement().classList.remove('nav'); if (map.getPitch() > 40 || done) map.easeTo({ pitch: S.three ? 40 : 0, bearing: 0, zoom: 15 }); home(); wake();
+  track = null; host({ t: 'end' }); put('near', []); chunk = -1; lock?.release?.(); lock = null; geo.navigating(false); follow = false; meMark?.getElement().classList.remove('nav'); if (map.getPitch() > 40 || done) map.easeTo({ pitch: S.three ? 40 : 0, bearing: 0, zoom: 15, duration: 1800, easing: SOFT }); home(); wake();
   if (!done) return; const sec = (Date.now() - trip.t0) / 1000;
   if (CAR || !far) return toast(`وصلت${end ? ' إلى ' + end.n : ' إلى وجهتك'}`);
   panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>وصلت إلى ${h(end?.n ?? 'وجهتك')}</h2><p>حفظنا مكان سيارتك في الشاشة الرئيسية.</p></div></div><div class="sum"><div><b>${mins(sec)}</b><small>المدة</small></div><div><b>${kmt(trip.m)}</b><small>المسافة</small></div><div><b>${Math.round(trip.m / sec * 3.6)}</b><small>متوسط السرعة كم/س</small></div><div><b>${Math.round(trip.max * 3.6)}</b><small>أعلى سرعة كم/س</small></div></div><div class="acts"><button class="btn go" data-a="ok">تم</button></div></div></div>`, { ok: home }, 'over');
@@ -192,12 +194,14 @@ function navUI() {
   panel(`<div class="turn" aria-live="off"></div><div class="dock"><div class="lim" hidden></div><div class="sp" hidden><b></b><small>كم/س</small></div><div class="fabs">${fab('voice', S.voice ? 'voice' : 'mute', S.voice ? 'كتم الصوت' : 'تشغيل الصوت', S.voice)}${fab('way', 'fuel', 'أماكن على الطريق')}${follow ? '' : fab('re', 'follow', 'العودة إلى موقعي', true)}</div><div class="hz" hidden></div><button class="rep" data-a="rep">${icon('report')}إبلاغ</button><div class="sheet home"><div class="eta"><button class="m" data-a="plan" aria-label="خطة الرحلة"><b></b><p></p></button><button class="tool" data-a="plan">${icon('edit')}الوجهة</button><button class="btn warn" style="flex:none" data-a="end">إنهاء</button></div></div></div>`,
     { end: () => stopNav(), plan: tripPlan, way: () => onWay(), rep: reportSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); navUI(); } }, 'nav'); tick();
 }
-/** only the kilometre under the wheels is redrawn as we move; the rest of the route stays still */
-let chunk = -1; const CH = 1000;
+/** only the kilometre under the wheels is redrawn as we move; the rest of the route stays still.
+ *  The road already driven (the real one, wrong turns included) stays behind us in a quieter colour. */
+let chunk = -1, trail: [number, number][] = [], trailAt = 0; const CH = 1000;
+function tread() { if (!pos || !track) return; const l = trail[trail.length - 1]; if (!l || Math.hypot((pos.x - l[0]) * .84, pos.y - l[1]) * 111195 > 6) trail.push([pos.x, pos.y]); }
 function drawNav(all = false) {
-  if (!track) return; const t = track, from = Math.max(0, Math.min(t.s, shown || t.s)), c = Math.floor(t.s / CH), edge = Math.min(t.len, (c + 1) * CH);
-  if (all || c !== chunk) { chunk = c; put('route', edge < t.len ? [LINE(t.slice(edge, t.len), { k: 'main' }), ...segs(t.r, t, edge)] : []); }
-  put('near', [LINE(t.slice(from, edge), { k: 'main' }), ...segs(t.r, t, from, edge)]);
+  if (!track) return; tread(); const t = track, from = Math.max(0, Math.min(t.s, shown || t.s)), c = Math.floor(t.s / CH), edge = Math.min(t.len, (c + 1) * CH), done = (l: [number, number][]) => l.length > 1 ? [LINE(l, { k: 'done' })] : [];
+  if (all || c !== chunk) { chunk = c; trailAt = Math.max(0, trail.length - 1); put('route', [...done(trail.slice(0, trailAt + 1)), ...(edge < t.len ? [LINE(t.slice(edge, t.len), { k: 'main' }), ...segs(t.r, t, edge)] : [])]); }
+  put('near', [...done([...trail.slice(trailAt), ...(pos ? [[pos.x, pos.y] as [number, number]] : [])]), LINE(t.slice(from, edge), { k: 'main' }), ...segs(t.r, t, from, edge)]);
 }
 function tick() {
   const t = track; if (!t || screen !== 'nav' || !$('.turn', ui)) return; const n = t.next(), s = t.r.s[n], d = t.stepAt[n] - t.s, [a, u] = km(d), after = t.r.s[n + 1];
@@ -224,7 +228,7 @@ async function reroute(why: 'off' | 'live', quiet = false): Promise<boolean> {
   if (busy || !me || !sel || !track) return false; busy = true; dropPassed(); const old = track, dest = sel;
   try {
     const f = me, [r] = await route([f.x, f.y], [dest.x, dest.y], f.h, 0, stops); if (track !== old) return false;
-    if (why === 'off') { track = new Track(r); off = 0; shown = 0; said.clear(); track.project(f.x, f.y, f.h); if (S.voice && !quiet) speak('تم تغيير المسار'); lookAhead(); drawNav(true); tick(); }
+    if (why === 'off') { turned = performance.now(); stray = 0; track = new Track(r); off = 0; said.clear(); track.project(f.x, f.y, f.h); shown = track.s; if (!quiet) { if (S.voice) speak('حوّلناك إلى أقرب طريق'); toast('حوّلناك إلى أقرب طريق'); } lookAhead(); drawNav(true); tick(); }
     else {
       // what the current plan costs with today's speeds, against the new one
       const now = old.left(), gain = now - r.t, blocked = [...reports.values()].some(q => q.k === 'closed' && q.up >= 2 && old.r.e.some((e, i) => (e[0] === q.key || e[0] === q.opp) && (old.edgeAt[i + 1] ?? old.len) > old.s));
@@ -239,19 +243,19 @@ const wake = () => { if (!raf) { lastFrame = 0; raf = requestAnimationFrame(fram
 const turnTo = (a: number, b: number, k: number) => a + (((b - a + 540) % 360 + 360) % 360 - 180) * k;
 function frame(now: number) {
   raf = 0; if (!me) return; const dt = Math.min(.25, (now - lastFrame) / 1000 || .016), ease = (k: number) => 1 - Math.exp(-dt * k); lastFrame = now; const f = me, t = track, age = (Date.now() - f.at) / 1000; speed += (f.v - speed) * ease(1.5);
-  let gx = f.x, gy = f.y, gb = f.h;
+  let gx = f.x, gy = f.y, gb = f.h, view = f.h; // gb: where the arrow points, view: where the map looks
   if (t && off < 1) {
     // glide along the road itself: GPS noise sideways cannot shake the arrow
-    const want = Math.min(t.len, t.s + (f.v > 1 ? speed * Math.min(age, 1.6) : 0)), gap = want - shown; shown = Math.abs(gap) > 150 ? want : gap < 0 && gap > -25 ? shown : shown + gap * ease(3); const p = t.at(shown), q = t.at(shown + 12 + speed); gx = p.x; gy = p.y; gb = t.len - shown > 5 ? Math.atan2((q.x - p.x) * Math.cos(p.y * Math.PI / 180), q.y - p.y) * 180 / Math.PI : bear;
+    const want = Math.min(t.len, t.s + (f.v > 1 ? speed * Math.min(age, 1.6) : 0)), gap = want - shown; shown = Math.abs(gap) > 150 ? want : gap < 0 && gap > -25 ? shown : shown + gap * ease(2); const p = t.at(shown), q = t.at(shown + 22 + speed * 1.8); gx = p.x; gy = p.y; gb = t.at(Math.min(t.len - .5, shown + 3)).b; view = t.len - shown > 5 ? Math.atan2((q.x - p.x) * Math.cos(p.y * Math.PI / 180), q.y - p.y) * 180 / Math.PI : bear; if (Math.abs(turnTo(0, view - gb, 1)) > 75) view = gb; /* a U-turn ahead: do not swing round early */
   } else if (f.v > 2 && f.h >= 0) { const m = Math.min(speed, f.v) * Math.min(age, 1.2) / 111195, a = f.h * Math.PI / 180; gx += Math.sin(a) * m / Math.cos(f.y * Math.PI / 180); gy += Math.cos(a) * m; }
   if (!(t && off < 1) && pos && f.v > 2 && f.h >= 0) { // moving: a late or noisy fix may slow the arrow, never pull it backwards
     const c = Math.cos(f.y * Math.PI / 180), a = f.h * Math.PI / 180, dx = (gx - pos.x) * c, dy = gy - pos.y, along = dx * Math.sin(a) + dy * Math.cos(a); if (along < 0 && along * 111195 > -30) { gx -= along * Math.sin(a) / c; gy -= along * Math.cos(a); }
   }
-  const was = pos ?? { x: gx, y: gy, b: gb }, far = Math.hypot((gx - was.x) * .84, gy - was.y) * 111195, k = far > 200 ? 1 : t && off < 1 ? ease(12) : ease(2.5);
-  pos = { x: was.x + (gx - was.x) * k, y: was.y + (gy - was.y) * k, b: gb < 0 ? was.b : turnTo(was.b, gb, ease(5)) }; const still = far * (1 - k) < .15;
+  const was = pos ?? { x: gx, y: gy, b: gb }, far = Math.hypot((gx - was.x) * .84, gy - was.y) * 111195, k = far > 200 ? 1 : t && off < 1 ? ease(7) : ease(2);
+  pos = { x: was.x + (gx - was.x) * k, y: was.y + (gy - was.y) * k, b: gb < 0 ? was.b : turnTo(was.b, gb, ease(3)) }; const still = far * (1 - k) < .15;
   if (follow && now > flying && !(map as any).__touching) {
     camera = true; // our own move: listeners that react to the user's moves ignore it
-    if (t) { bear = turnTo(bear, gb, ease(2)); const z = 17.6 - Math.min(2.4, speed / 12); if (Math.abs(z - zoomTo) > .35) zoomTo = z; const c = map.getCenter(), dz = (zoomTo - map.getZoom()) * ease(1), dp = ((S.three ? 58 : 40) - map.getPitch()) * ease(2);
+    if (t) { bear = turnTo(bear, view, ease(1.15)); const z = 17.1 - Math.min(2.2, speed / 13); if (Math.abs(z - zoomTo) > .45) zoomTo = z; const c = map.getCenter(), dz = (zoomTo - map.getZoom()) * ease(.5), dp = ((S.three ? 52 : 36) - map.getPitch()) * ease(.9);
       if (Math.abs(dz) > 1e-4 || Math.abs(dp) > .01 || Math.abs(turnTo(0, bear - map.getBearing(), 1)) > .05 || Math.abs(c.lng - pos.x) + Math.abs(c.lat - pos.y) > 2e-7) map.jumpTo({ center: [pos.x, pos.y], bearing: bear, zoom: map.getZoom() + dz, pitch: map.getPitch() + dp }); }
     else if (screen === 'home') map.jumpTo({ center: [pos.x, pos.y] });
     camera = false;
@@ -283,12 +287,16 @@ function drawAcc() {
 }
 async function onFix(f: geo.Fix) {
   const first = !me; me = f;
-  if (!track) { drawAcc(); if (first && follow && wantLocate && screen === 'home') fly({ center: [f.x, f.y], zoom: 15.8, duration: 1400 }); wake(); if (first) { rooms(); loadNear(); } return; }
+  if (!track) { drawAcc(); if (first && follow && wantLocate && screen === 'home') fly({ center: [f.x, f.y], zoom: 15.8, duration: 2000 }); wake(); if (first) { rooms(); loadNear(); } return; }
   if (trip.last && f.acc < 40) { const m = Math.hypot((f.x - trip.last.x) * Math.cos(f.y * Math.PI / 180), f.y - trip.last.y) * 111195; if (m > 4) { if (m < 500) trip.m += m; trip.last = f; } } else trip.last = f; if (f.acc < 25 && f.v < 70) trip.max = Math.max(trip.max, f.v);
   const t = track, d = t.project(f.x, f.y, f.h), bad = d > Math.max(32, Math.min(f.acc * 1.3, 70)); off = bad ? off + 1 : Math.min(off, 0);
   wake(); if (off >= 3) reroute('off'); drawNav(); announce(); warn(); tick();
   if (!bad && (t.len - t.s < 25 || t.len - t.s < 55 && f.v < 1.5)) { if (S.voice) speak('وصلت إلى وجهتك'); return stopNav(true); }
   const m = await call('match', f.x, f.y, f.v > 2 ? f.h : -1).catch(() => null); if (track !== t) return; limit = m?.limit ?? 0;
+  if (m && m.dist < 22 && f.acc < 35 && f.v > 2.5 && f.h >= 0 && t.s > 20 && performance.now() - turned > 5000) { // on a real road that is not ours, and leaving our line
+    let ours = false; for (let i = t.edge(Math.max(0, t.s - 120)); i < t.r.e.length && t.edgeAt[i] < t.s + 500; i++) if (t.r.e[i][0] === m.key) { ours = true; break; }
+    const away = Math.abs(((f.h - t.at(t.s).b + 540) % 360 + 360) % 360 - 180); stray = !ours && (d > 16 || away > 50) ? stray + 1 : 0; if (stray >= 2) { stray = 0; off = Math.max(off, 1); reroute('off'); }
+  }
   // share road speed only: never the first or last 300 m of a trip, never identity
   if (!began) began = t.s; const ok = S.share && m && m.dist < 25 && f.acc < 40 && t.s > 300 && t.len - t.s > 300;
   if (ok) spd.push([m.key, Math.round(f.v * 3.6)]); const now = Date.now();
