@@ -726,7 +726,8 @@ function alive(left = 10) {
 // ---------- boot ----------
 async function loadNear() { const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, r = regionAt(p.x, p.y); await graph().catch(() => {}); if (r) await graph(r).catch(() => {}); }
 async function boot() {
-  if (!CAR) initNative(); fit(); phone?.info().then(i => { if (i.unit !== unit) { unit = i.unit; localStorage.setItem('darbak-unit', unit ? '1' : '0'); fit(true); } }).catch(() => {}); initTiles(); setWorkerUrl(glWorker);
+  // an Android page can open before its window has a size: measure again until there is one
+  if (!CAR) initNative(); let tries = 0; const measure = () => { fit(); if (canSize && !width0 && tries++ < 60) setTimeout(measure, 150); }; measure(); window.visualViewport?.addEventListener('resize', () => fit()); phone?.info().then(i => { if (i.unit !== unit) { unit = i.unit; localStorage.setItem('darbak-unit', unit ? '1' : '0'); fit(true); } }).catch(() => {}); initTiles(); setWorkerUrl(glWorker);
   // the first start needs the network once. It may come up a moment after we do: wait for it, and carry on by ourselves
   for (let k = 0; ; k++) try { await loadIndex(); $('#first')?.remove(); break; } catch { if (k === 2) { const e = document.createElement('div'); e.id = 'first'; e.innerHTML = '<div class="sheet full"><h2>يلزم الاتصال بالإنترنت عند أول استخدام</h2><p>اتصل بالإنترنت وافتح «دربك» مجددًا، وبعدها يعمل من دونه.</p><div class="acts"><button class="btn go">حاول مجددًا</button></div></div>'; $('button', e).onclick = () => location.reload(); document.body.append(e); } await new Promise(r => { const t = setTimeout(r, Math.min(8000, 700 * 2 ** k)); addEventListener('online', () => { clearTimeout(t); setTimeout(r, 300); }, { once: true }); }); }
   live.configure((await config()).live ?? import.meta.env.VITE_LIVE_URL);
