@@ -52,7 +52,7 @@ final class CarMap implements SurfaceCallback {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith(ORIGIN + "/"); }
         });
         web.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) { if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) android.util.Log.w("Darbak", "car page: " + m.message() + " @" + m.lineNumber()); return true; }
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) { if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.WARNING) android.util.Log.w("DarbakCar", "page: " + m.message() + " @" + m.lineNumber()); return true; }
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) { cb.invoke(origin, origin.startsWith(ORIGIN) && MapScreen.canLocate(car), false); }
         });
         web.addJavascriptInterface(new Object() {

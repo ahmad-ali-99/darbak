@@ -639,7 +639,8 @@ async function carGo(s?: Spot) { if (track) stopNav(); if (!s) return; sel = s; 
 async function loadNear() { const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, r = regionAt(p.x, p.y); await graph().catch(() => {}); if (r) await graph(r).catch(() => {}); }
 async function boot() {
   if (!CAR) initNative(); initTiles(); setWorkerUrl(glWorker);
-  try { await loadIndex(); } catch { document.body.innerHTML = '<div class="sheet full"><h2>يلزم الاتصال بالإنترنت عند أول استخدام</h2><p>اتصل بالإنترنت وافتح «دربك» مجددًا، وبعدها يعمل من دونه.</p><div class="acts"><button class="btn go" onclick="location.reload()">حاول مجددًا</button></div></div>'; return; }
+  // the first start needs the network once. It may come up a moment after we do: wait for it, and carry on by ourselves
+  for (let k = 0; ; k++) try { await loadIndex(); $('#first')?.remove(); break; } catch { if (k === 2) { const e = document.createElement('div'); e.id = 'first'; e.innerHTML = '<div class="sheet full"><h2>يلزم الاتصال بالإنترنت عند أول استخدام</h2><p>اتصل بالإنترنت وافتح «دربك» مجددًا، وبعدها يعمل من دونه.</p><div class="acts"><button class="btn go" onclick="location.reload()">حاول مجددًا</button></div></div>'; document.body.append(e); } await new Promise(r => { const t = setTimeout(r, Math.min(8000, 700 * 2 ** k)); addEventListener('online', () => { clearTimeout(t); setTimeout(r, 300); }, { once: true }); }); }
   live.configure((await config()).live ?? import.meta.env.VITE_LIVE_URL);
   cats = await (await fetch(new URL('cats.json', document.baseURI))).json(); await call('cats', cats); call('avoid', S.avoid);
   const m = /#p=([\d.]+),([\d.]+),?(.*)/.exec(location.hash), v = S.view ?? [44.387, 33.312, 13.6];
