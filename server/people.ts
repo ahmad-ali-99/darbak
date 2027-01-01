@@ -45,8 +45,8 @@ export class Account extends KV<unknown> {
 }
 /** A family or trip group. Where people are lives only on their open connection: never written down, gone when they leave. */
 interface Info { name: string; kind: 'family' | 'trip'; exp: number; owner: string }
-interface Member { id: string; n: string; c: number; a: number; l: number }
-interface Link { id: string; share: boolean; p?: [x: number, y: number, h: number, v: number, at: number] }
+interface Member { id: string; n: string; l: number; /** short fingerprint of the photo, if any */ f?: string }
+interface Link { id: string; share: boolean; /** sharing stops by itself at this time; 0 = until switched off */ u?: number; p?: [x: number, y: number, h: number, v: number, at: number] }
 export class Group extends KV<unknown> {
   private msgs = new Limit(60, 60_000);
   constructor(ctx: DurableObjectState, env: unknown) { super(ctx, env); ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); }
@@ -55,7 +55,7 @@ export class Group extends KV<unknown> {
   private info() { const i = this.get<Info>('info'); return i && (!i.exp || i.exp > Date.now()) ? i : undefined; }
   private members() { return this.get<Member[]>('m') ?? []; }
   private links() { return this.ctx.getWebSockets().map(w => [w, w.deserializeAttachment() as Link] as const); }
-  private view(m: Member) { const l = this.links().filter(q => q[1].id === m.id), p = l.find(q => q[1].share && q[1].p)?.[1].p; return { ...m, on: l.length > 0, share: l.some(q => q[1].share), p }; }
+  private view(m: Member) { const now = Date.now(), l = this.links().filter(q => q[1].id === m.id).map(q => q[1].u && q[1].u <= now ? [q[0], { ...q[1], share: false, p: undefined }] as const : q), p = l.find(q => q[1].share && q[1].p)?.[1].p; return { ...m, on: l.length > 0, share: l.some(q => q[1].share), u: l.find(q => q[1].share)?.[1].u || undefined, p }; }
   private all(o: object, not?: WebSocket) { const s = JSON.stringify(o); for (const w of this.ctx.getWebSockets()) if (w !== not) try { w.send(s); } catch { /* closing */ } }
   async fetch(req: Request) {
     const i = this.info(); if (!i) return new Response('gone', { status: 404 }); const k = new URL(req.url).searchParams.get('k') ?? ''; if (!/^[0-9a-f]{32,64}$/.test(k)) return new Response('key', { status: 400 });
@@ -63,21 +63,25 @@ export class Group extends KV<unknown> {
     const [a, b] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(b); b.serializeAttachment({ id, share: false } satisfies Link); return new Response(null, { status: 101, webSocket: a });
   }
   async webSocketMessage(w: WebSocket, d: string | ArrayBuffer) {
-    if (typeof d !== 'string' || d.length > 1000) return; const l = w.deserializeAttachment() as Link, now = Date.now(); if (!this.msgs.ok(l.id, now)) return; let m: any; try { m = JSON.parse(d); } catch { return; } const i = this.info(); if (!i) return;
+    if (typeof d !== 'string' || d.length > (d.startsWith('{"t":"pic"') ? 30_000 : 1000)) return; const l = w.deserializeAttachment() as Link, now = Date.now(); if (!this.msgs.ok(l.id, now)) return; let m: any; try { m = JSON.parse(d); } catch { return; } const i = this.info(); if (!i) return;
     const ms = this.members(), num = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : 0;
-    if (m.t === 'hello') { const me: Member = { id: l.id, n: text(m.n, 20) || 'صديق', c: num(m.c, 9), a: num(m.a, 11), l: num(m.l, 99) }, k = ms.findIndex(q => q.id === l.id); if (k < 0) ms.push(me); else ms[k] = me; this.set('m', ms); if (!i.owner) { i.owner = l.id; this.set('info', i); }
-      l.share = !!m.share; if (!l.share) delete l.p; w.serializeAttachment(l); w.send(JSON.stringify({ t: 'g', name: i.name, kind: i.kind, exp: i.exp, owner: i.owner, you: l.id, m: ms.map(q => this.view(q)) })); return this.all({ t: 'm', m: this.view(me) }, w); }
+    if (m.t === 'hello') { const me: Member = { id: l.id, n: text(m.n, 20) || 'صديق', l: num(m.l, 99) }, k = ms.findIndex(q => q.id === l.id), f = typeof m.f === 'string' && /^[0-9a-f]{12}$/.test(m.f) ? m.f : ''; if (f && k >= 0 && ms[k].f === f) me.f = f; else { this.drop(l.id); if (f) w.send('{"t":"give"}'); } if (k < 0) ms.push(me); else ms[k] = me; this.set('m', ms); if (!i.owner) { i.owner = l.id; this.set('info', i); }
+      l.share = !!m.share; l.u = until(m.u); if (!l.share) delete l.p; w.serializeAttachment(l); w.send(JSON.stringify({ t: 'g', name: i.name, kind: i.kind, exp: i.exp, owner: i.owner, you: l.id, m: ms.map(q => this.view(q)) })); return this.all({ t: 'm', m: this.view(me) }, w); }
     const me = ms.find(q => q.id === l.id); if (!me) return;
-    if (m.t === 'pos') { if (!l.share || ![m.x, m.y].every(Number.isFinite) || Math.abs(m.x) > 180 || Math.abs(m.y) > 90) return; l.p = [+m.x.toFixed(5), +m.y.toFixed(5), Math.round(m.h) || 0, Math.max(0, Math.min(260, Math.round(m.v) || 0)), now]; w.serializeAttachment(l); return this.all({ t: 'p', id: l.id, p: l.p }, w); }
-    if (m.t === 'share') { l.share = !!m.on; if (!l.share) delete l.p; w.serializeAttachment(l); return this.all({ t: 'm', m: this.view(me) }); }
+    if (m.t === 'pos') { if (!l.share || l.u && l.u <= now || ![m.x, m.y].every(Number.isFinite) || Math.abs(m.x) > 180 || Math.abs(m.y) > 90) return; l.p = [+m.x.toFixed(5), +m.y.toFixed(5), Math.round(m.h) || 0, Math.max(0, Math.min(260, Math.round(m.v) || 0)), now]; w.serializeAttachment(l); return this.all({ t: 'p', id: l.id, p: l.p }, w); }
+    if (m.t === 'pic') { if (typeof m.d !== 'string' || m.d.length > 28_000 || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(m.d)) return; me.f = (await sha(m.d)).slice(0, 12); this.set('pic/' + l.id, m.d); const now2 = this.members(), at = now2.findIndex(q => q.id === l.id); if (at < 0) return this.drop(l.id); now2[at].f = me.f; this.set('m', now2); return this.all({ t: 'm', m: this.view(me) }); }
+    if (m.t === 'want' && typeof m.id === 'string') { const q = ms.find(q => q.id === m.id), pic = q?.f && this.get<string>('pic/' + q.id); if (pic) w.send(JSON.stringify({ t: 'pic', f: q!.f, d: pic })); return; }
+    if (m.t === 'share') { l.share = !!m.on; l.u = until(m.u); if (!l.share) delete l.p; w.serializeAttachment(l); return this.all({ t: 'm', m: this.view(me) }); }
     if (m.t === 'leave') return this.remove(l.id, i);
     if (m.t === 'kick' && i.owner === l.id && typeof m.id === 'string' && m.id !== l.id) { this.set('out', [...(this.get<string[]>('out') ?? []), m.id].slice(-100)); return this.remove(m.id, i); }
   }
-  private remove(id: string, i: Info) { const ms = this.members().filter(q => q.id !== id); this.set('m', ms); this.all({ t: 'l', id }); for (const [w, l] of this.links()) if (l.id === id) try { w.close(4001, 'removed'); } catch { /* closed */ } if (i.owner === id && ms.length) { i.owner = ms[0].id; this.set('info', i); this.all({ t: 'o', owner: i.owner }); } if (!ms.length) void this.end(); }
+  private drop(id: string) { this.ctx.storage.sql.exec('DELETE FROM k WHERE k = ?', 'pic/' + id); }
+  private remove(id: string, i: Info) { this.drop(id); const ms = this.members().filter(q => q.id !== id); this.set('m', ms); this.all({ t: 'l', id }); for (const [w, l] of this.links()) if (l.id === id) try { w.close(4001, 'removed'); } catch { /* closed */ } if (i.owner === id && ms.length) { i.owner = ms[0].id; this.set('info', i); this.all({ t: 'o', owner: i.owner }); } if (!ms.length) void this.end(); }
   private async end() { this.all({ t: 'end' }); for (const w of this.ctx.getWebSockets()) try { w.close(4000, 'end'); } catch { /* closed */ } await this.ctx.storage.deleteAlarm(); this.ctx.storage.sql.exec('DELETE FROM k'); }
   async alarm() { const i = this.get<Info>('info'); if (!i) return; if (i.exp && i.exp <= Date.now() || !this.members().length) return this.end(); if (i.exp) await this.ctx.storage.setAlarm(i.exp); }
   async webSocketClose(w: WebSocket) { const l = w.deserializeAttachment() as Link; try { w.close(); } catch { /* closed */ } const me = this.members().find(q => q.id === l.id); if (me) { const v = this.view(me), others = this.links().some(q => q[0] !== w && q[1].id === l.id); this.all({ t: 'm', m: others ? v : { ...v, on: false, share: false, p: undefined } }, w); } }
 }
+const until = (u: unknown) => Number.isFinite(u) && (u as number) > Date.now() ? Math.min(u as number, Date.now() + 7 * 86400_000) : 0;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; ADMIN?: string }
 export async function api(op: string, req: Request, env: PeopleEnv): Promise<Response> {

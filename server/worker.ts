@@ -23,7 +23,7 @@ export default {
 };
 /** One governorate. Sleeps between messages (hibernation), so quiet rooms cost nothing.
  *  Reports are stored; speeds live only in memory and are never tied to a person. */
-type Me = { id: string; ip: string; /** own last road speeds: rides on the socket, so it survives a nap without being stored */ s?: [key: number, kph: number, at: number][]; /** only if this driver chose to be seen: x, y, heading, km/h, face, colour, level, time */ d?: number[] };
+type Me = { id: string; ip: string; /** own last road speeds: rides on the socket, so it survives a nap without being stored */ s?: [key: number, kph: number, at: number][]; /** only if this driver chose to be seen: x, y, heading, km/h, vehicle, colour, level, time */ d?: number[] };
 export class Room extends DurableObject<Env> {
   private reports = new Map<string, Report>(); private voted = new Map<string, string[]>(); private tick: number; private keep: number; private speeds: Speeds; private usual = new Usual(); private slotSent = -1;
   private rep = new Limit(40, 3600_000); private votes = new Limit(300, 3600_000); private mine = new Limit(6, 3600_000); private msgs = new Limit(120, 60_000);
@@ -69,7 +69,7 @@ export class Room extends DurableObject<Env> {
   private got(w: WebSocket, me: Me, d: unknown) {
     if (typeof d !== 'string' || d.length > 2000) return; const now = Date.now(); if (!this.msgs.ok(me.id, now)) return; const m = JSON.parse(d);
     if (m.t === 'spd') { this.speeds.add(me.id, m.s, now); this.remember(w, me, m.s, now); this.soon(); this.plan(); return; }
-    if (m.t === 'drv') { const ok = Array.isArray(m.d) && m.d.length === 7 && m.d.every(Number.isFinite) && m.d[0] > 38.7 && m.d[0] < 48.8 && m.d[1] > 29 && m.d[1] < 37.5; if (ok) me.d = [+m.d[0].toFixed(4), +m.d[1].toFixed(4), Math.round(m.d[2] / 10) * 10, Math.max(0, Math.min(220, Math.round(m.d[3]))), m.d[4] & 15, m.d[5] & 15, Math.min(99, m.d[6] | 0), now]; else delete me.d; w.serializeAttachment(me); return this.show(); }
+    if (m.t === 'drv') { const ok = Array.isArray(m.d) && m.d.length === 7 && m.d.every(Number.isFinite) && m.d[0] > 38.7 && m.d[0] < 48.8 && m.d[1] > 29 && m.d[1] < 37.5; if (ok && !me.d) w.send(JSON.stringify({ t: 'me', id: me.id.slice(0, 8) })); if (ok) me.d = [+m.d[0].toFixed(4), +m.d[1].toFixed(4), Math.round(m.d[2] / 10) * 10, Math.max(0, Math.min(220, Math.round(m.d[3]))), m.d[4] & 15, m.d[5] & 15, Math.min(99, m.d[6] | 0), now]; else delete me.d; w.serializeAttachment(me); return this.show(); }
     if (m.t === 'vote') { const r = this.reports.get(m.id); if (r && this.votes.ok(me.ip, now)) this.cast(r, me, !!m.up, now); return; }
     if (m.t !== 'rep' || !check(m)) return;
     const t = twin(this.reports.values(), m); if (t) return this.cast(t, me, true, now);

@@ -2,8 +2,8 @@ export interface Fix { x: number; y: number; acc: number; h: number; v: number; 
 type Cb = (f: Fix) => void; let last: Fix | null = null; const subs = new Set<Cb>(); let id: number | null = null;
 export const current = () => last;
 /** native shells replace this with their own provider */
-export let provider: ((cb: (p: { x: number; y: number; acc: number; h: number | null; v: number | null }) => void, err: (denied: boolean) => void, nav: boolean) => () => void) | null = null;
-export const setProvider = (p: typeof provider) => { provider = p; }; let stop: (() => void) | null = null, navMode = false;
+export let provider: ((cb: (p: { x: number; y: number; acc: number; h: number | null; v: number | null }) => void, err: (denied: boolean) => void, mode: 'plain' | 'nav' | 'share') => () => void) | null = null;
+export const setProvider = (p: typeof provider) => { provider = p; }; let stop: (() => void) | null = null, navMode = false, shareMode = false; const mode = () => navMode ? 'nav' as const : shareMode ? 'share' as const : 'plain' as const;
 const rad = Math.PI / 180, dist = (a: Fix, b: { x: number; y: number }) => Math.hypot((b.x - a.x) * Math.cos(a.y * rad), b.y - a.y) * 111195;
 let anchor: Fix | null = null;
 let rest: { x: number; y: number } | null = null, vari = -1, odd = 0, hist: { x: number; y: number; at: number }[] = [];
@@ -35,10 +35,12 @@ const parked = v < .8 && slow === 0 && d < Math.max(20, acc * 2);
 }
 let onErr: (denied: boolean) => void = () => {};
 function begin() {
-  stop?.(); stop = null; if (provider) { stop = provider(push, d => onErr(d), navMode); return; }
+  stop?.(); stop = null; if (provider) { stop = provider(push, d => onErr(d), mode()); return; }
   id = navigator.geolocation.watchPosition(p => push({ x: p.coords.longitude, y: p.coords.latitude, acc: p.coords.accuracy, h: p.coords.heading, v: p.coords.speed }), e => { if (e.code === 1) { end(); onErr(true); } else onErr(false); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   stop = () => { if (id !== null) navigator.geolocation.clearWatch(id); id = null; };
 }
 const end = () => { stop?.(); stop = null; };
 export function start(cb: Cb, err: typeof onErr) { onErr = err; subs.add(cb); if (!stop) begin(); }
 export function navigating(v: boolean) { if (v === navMode) return; navMode = v; if (stop && provider) begin(); }
+/** keep positions coming with the screen off while a group is watching (Android app only) */
+export function sharing(v: boolean) { if (v === shareMode) return; shareMode = v; if (stop && provider && !navMode) begin(); }
