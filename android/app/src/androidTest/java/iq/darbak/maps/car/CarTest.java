@@ -34,6 +34,13 @@ public class CarTest {
     private int colours() { Bitmap b = seen; if (b == null) return 0; java.util.HashSet<Integer> c = new java.util.HashSet<>(); for (int x = 20; x < b.getWidth(); x += 17) for (int y = 20; y < b.getHeight(); y += 13) c.add(b.getPixel(x, y)); return c.size(); }
     private void save(String n) throws Exception { File f = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getExternalFilesDir(null), n + ".jpg"); try (FileOutputStream o = new FileOutputStream(f)) { Bitmap.createScaledBitmap(seen, 640, 360, true).compress(Bitmap.CompressFormat.JPEG, 60, o); } }
 
+    @Test public void hold() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext(); HandlerThread th = new HandlerThread("car"); th.start();
+        ImageReader r = ImageReader.newInstance(1280, 720, PixelFormat.RGBA_8888, 3);
+        r.setOnImageAvailableListener(q -> { try (Image i = q.acquireLatestImage()) { if (i == null) return; Image.Plane p = i.getPlanes()[0]; Bitmap b = Bitmap.createBitmap(p.getRowStride() / p.getPixelStride(), 720, Bitmap.Config.ARGB_8888); b.copyPixelsFromBuffer(p.getBuffer()); seen = Bitmap.createBitmap(b, 0, 0, 1280, 720); } catch (Exception e) { Log.w("DarbakCar", e); } }, new Handler(th.getLooper()));
+        main(() -> { s = new MapScreen(TestCarContext.createCarContext(app)); s.map.onSurfaceAvailable(new SurfaceContainer(r.getSurface(), 1280, 720, 200)); s.map.onVisibleAreaChanged(new Rect(420, 0, 1280, 720)); });
+        Log.i("DarbakCar", "holding"); for (int k = 0; k < 130; k++) { Thread.sleep(1000); if (k % 20 == 19) Log.i("DarbakCar", "colours on the car screen " + colours()); } save("car1"); main(() -> s.map.release());
+    }
     @Test public void drives() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext(); HandlerThread th = new HandlerThread("car"); th.start();
         ImageReader r = ImageReader.newInstance(1280, 720, PixelFormat.RGBA_8888, 3);
