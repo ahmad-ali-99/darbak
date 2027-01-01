@@ -69,6 +69,7 @@ final class CarMap implements SurfaceCallback {
         for (int i = 0; i < args.length; i++) { if (i > 0) b.append(','); b.append(args[i] instanceof String ? JSONObject.quote((String) args[i]) : String.valueOf(args[i])); }
         web.evaluateJavascript(b.append(')').toString(), null);
     }
+    boolean gpu() { return web != null && web.isHardwareAccelerated(); }
     void ask(String js, android.webkit.ValueCallback<String> f) { if (web != null) web.evaluateJavascript(js, f); }
     void sendArea() { if (visible != null && display != null) call("area", visible.left / density, visible.top / density, visible.right / density, visible.bottom / density); }
     @Override public void onVisibleAreaChanged(@NonNull Rect r) { visible = r; sendArea(); }
