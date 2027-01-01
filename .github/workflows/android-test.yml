@@ -20,7 +20,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: |
-          cd app && npm ci && DARBAK_T=1 npx vite build && npx cap sync android
+          cd app && npm ci && DARBAK_T=${{ matrix.part == 'unit' && '9999999999999' || '1' }} npx vite build && npx cap sync android
           cd ../android && if [ "${{ matrix.part }}" = car ]; then bash ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest; else bash ./gradlew -q :app:assembleCheck; fi; mkdir -p /tmp/t /tmp/shots && cd /tmp/t && npm init -y >/dev/null && npm i playwright
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
