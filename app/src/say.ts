@@ -7,8 +7,9 @@ export const km = (m: number): [string, string] => m < 30 ? ['الآن', ''] : m
 export const kmt = (m: number) => m < 30 ? 'قريب' : km(m).join(' ');
 const ORD = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'];
 export const road = (n: string) => { const [a, r] = n.split('\t'); return a ? a + (r ? ` (${r})` : '') : r ? `طريق ${r}` : ''; };
-export function step(s: Step): string {
+export function step(s: Step, foot = false): string {
   const n = road(s.n), to = n ? ` إلى ${n}` : '', via = n ? ` باتجاه ${n}` : '', ex = `اسلك المخرج ${ORD[s.x] ?? s.x}`;
+  if (foot) { if (s.k === 'roundabout') return `اعبر ${/^(ساحة|تقاطع|فلكة|دوار)/.test(n) ? n : 'الساحة'} بحذر`; if (s.k === 'depart') return n ? `امشِ على ${n}` : 'ابدأ المشي'; if (s.k.startsWith('exit') || s.k.startsWith('keep')) return n ? `تابع المشي على ${n}` : 'تابع المشي'; }
   switch (s.k) {
     case 'depart': return n ? `ابدأ السير على ${n}` : 'ابدأ السير'; case 'right': return `انعطف يمينًا${to}`; case 'left': return `انعطف يسارًا${to}`;
     case 'sharp-right': return `انعطف يمينًا بشدة${to}`; case 'sharp-left': return `انعطف يسارًا بشدة${to}`; case 'keep-right': return `التزم اليمين${via}`; case 'keep-left': return `التزم اليسار${via}`;

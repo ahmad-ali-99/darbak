@@ -165,7 +165,7 @@ const api: Record<string, (...a: any[]) => any> = {
   hazardsNear: (b: number[]) => hazard.filter(h => h.x > b[0] && h.x < b[2] && h.y > b[1] && h.y < b[3]),
   hazardsOn: (l: [number, number][]) => onLine(l, hazard, 14),
   along: (l: [number, number][], c: string) => { const i = cats.indexOf(c), seen: Hit[] = []; for (const r of onLine(l, rows.filter(r => r.c === i), 900)) { if (seen.length >= 25) break; if (!seen.some(q => q.n === r.n && Math.abs(q.d! - r.s) < 400)) seen.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, d: r.s, off: r.off } as Hit); } return seen; },
-  route: (o: number[], d: number[], h: number, alts: number) => { const r = JSON.parse(out(X.route(o[0], o[1], d[0], d[1], h, alts))); if (r.error) throw new Error(r.error); return r.routes; },
+  route: (o: number[], d: number[], h: number, alts: number, foot = false) => { let r; X.walk(foot ? 1 : 0); try { r = JSON.parse(out(X.route(o[0], o[1], d[0], d[1], h, alts))); } finally { X.walk(0); } if (r.error) throw new Error(r.error); return r.routes; },
   match: (x: number, y: number, h: number) => { const s = out(X.matched(x, y, h)); if (!s) return null; const a = s.split('\t'); return { key: +a[0], dist: +a[1], x: +a[2], y: +a[3], b: +a[4], free: +a[5], limit: +a[6], name: a[7] }; },
   live: (v: [number, number][]) => { for (const [k, s] of v) X.live(k, s); },
   opposite: (k: number) => X.opposite(k) >>> 0,

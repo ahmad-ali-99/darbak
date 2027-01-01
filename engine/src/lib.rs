@@ -10,7 +10,7 @@ const FWD: u16 = 1; const BWD: u16 = 2; const LINK: u16 = 4; const PRIVATE: u16 
 const NONE: u32 = u32::MAX;
 const M_PER_DEG: f64 = 111_194.93;
 const CELL: i32 = 5000; // micro-degrees
-const VMAX: f64 = 110.0 / 3.6;
+const VMAX: f64 = 110.0 / 3.6; const WALK: f64 = 1.3; // 4.7 km/h
 
 #[derive(Clone, Copy)]
 pub struct Edge { a: u32, b: u32, len: f32, name: u32, gi: u32, gn: u16, class: u8, kph: u8, flags: u16, gid: u32 }
@@ -24,7 +24,8 @@ pub struct Engine {
     adj_off: Vec<u32>, adj: Vec<u32>, grid: Vec<(u64, u32)>, dirty: bool,
     // what the outside world says, by permanent road id; and the same resolved to the roads now in memory
     said_live: HashMap<u32, f32>, said_block: HashSet<u32>, said_delay: HashMap<u32, f32>, ids: Vec<(u32, u32)>,
-    live: HashMap<u32, f32>, blocked: HashSet<u32>, delay: HashMap<u32, f32>, pub avoid: u32,
+    live: HashMap<u32, f32>, blocked: HashSet<u32>, delay: HashMap<u32, f32>, pub avoid: u32, /// on foot: one-way signs, traffic and turn bans do not count
+    pub walk: bool, foot_off: Vec<u32>, foot: Vec<u32>,
     ver: usize, g: Vec<f32>, from: Vec<u32>, stamp: Vec<u32>, cur: u32,
 }
 
@@ -147,7 +148,7 @@ impl Engine {
             }
         }
         grid.sort_unstable(); grid.dedup();
-        self.adj_off = off; self.adj = adj; self.grid = grid;
+        self.adj_off = off; self.adj = adj; self.grid = grid; self.foot_off.clear(); self.foot.clear();
         let mut bans = HashSet::new();
         for &(f, t, node) in &self.raw_turns {
             if let (Some(f), Some(t), Some(&v)) = (self.by_gid(f), self.by_gid(t), self.node_of.get(&node)) {
@@ -176,14 +177,14 @@ impl Engine {
     fn in_bearing(&self, de: u32) -> f64 { (self.out_bearing(de ^ 1) + 180.0) % 360.0 }
 
     fn free_secs(&self, de: u32) -> f64 {
-        let e = &self.edges[(de / 2) as usize];
+        let e = &self.edges[(de / 2) as usize]; if self.walk { return e.len as f64 / WALK; }
         // limits are not what people average: junctions, bumps and checkpoints eat part of it
         let f = match e.class { 0 => 0.95, 1 => 0.88, 2 => 0.78, 3 => 0.74, 4 => 0.75, 5 => 0.8, _ => 0.8 };
         let v = (e.kph as f64 * f / 3.6).min(VMAX);
         e.len as f64 / v
     }
     fn secs(&self, de: u32) -> f64 {
-        let e = &self.edges[(de / 2) as usize]; let mut t = self.free_secs(de);
+        let e = &self.edges[(de / 2) as usize]; let mut t = self.free_secs(de); if self.walk { return t; }
         if !self.live.is_empty() || !self.delay.is_empty() {
             if let Some(v) = self.live.get(&de) { t = e.len as f64 / ((*v as f64).max(3.0) / 3.6).min(VMAX); }
             if let Some(d) = self.delay.get(&de) { t += *d as f64; }
@@ -192,10 +193,12 @@ impl Engine {
     }
     fn cost(&self, de: u32) -> f64 {
         let e = &self.edges[(de / 2) as usize];
+        if self.walk { return self.secs(de) * match e.class { 0 => 30.0, 1 => 2.2, 2 => 1.35, 3 => 1.15, _ => 1.0 } * if e.flags & PRIVATE != 0 { 1.6 } else { 1.0 }; }
         let pref = if self.avoid == 0 { 1.0 } else { (if self.avoid & 1 != 0 { match e.class { 0 => 6.0, 1 => 2.5, _ => 1.0 } } else { 1.0 }) * (if self.avoid & 2 != 0 { match e.class { 6 => 1.7, 7..=10 => 3.0, _ => 1.0 } } else { 1.0 }) };
         pref * self.secs(de) * if e.flags & PRIVATE != 0 { 4.0 } else { match e.class { 8 => 1.35, 9 => 2.0, 10 => 1.5, _ => 1.0 } }
     }
     fn turn_cost(&self, a: u32, b: u32) -> f64 {
+        if self.walk { return 0.0; }
         if a ^ 1 == b { return 45.0; }
         let (ea, eb) = (&self.edges[(a / 2) as usize], &self.edges[(b / 2) as usize]);
         if ea.flags & ROUND != 0 || eb.flags & ROUND != 0 { return 1.0; }
@@ -246,11 +249,11 @@ impl Engine {
     fn search(&mut self, o: &Snap, d: &Snap, heading: f64, pen: &HashSet<u32>, local_km: f64) -> Option<Path> {
         self.cur += 1; let cur = self.cur; let goal = (d.x, d.y); let start = (o.x, o.y);
         let mut h: BinaryHeap<Q> = BinaryHeap::new();
-        let okdir = |e: &Edge, dir: u32| e.flags & if dir == 0 { FWD } else { BWD } != 0;
+        let walk = self.walk; let okdir = |e: &Edge, dir: u32| walk || e.flags & if dir == 0 { FWD } else { BWD } != 0;
         let (eo, ed) = (self.edges[o.edge as usize], self.edges[d.edge as usize]);
-        let est = |s: &Self, v: u32| (dist(ll(s.pos[v as usize]), goal) / VMAX) as f32;
+        let est = |s: &Self, v: u32| (dist(ll(s.pos[v as usize]), goal) / if walk { WALK * 1.02 } else { VMAX }) as f32;
         let mult = |de: u32| if pen.contains(&(de / 2)) { 1.5 } else { 1.0 };
-        let blocked = |s: &Self, de: u32| !s.blocked.is_empty() && s.blocked.contains(&de);
+        let blocked = |s: &Self, de: u32| !walk && !s.blocked.is_empty() && s.blocked.contains(&de);
         let mut best = (f32::MAX, NONE, NONE); // total, last de before goal edge, goal de
         for dir in 0..2u32 {
             if !okdir(&eo, dir) { continue; }
@@ -264,11 +267,11 @@ impl Engine {
             if f >= best.0 { break; }
             let g = self.g[de as usize]; let v = self.head(de);
             if f > g + est(self, v) + 0.05 { continue; }
-            let (s, t) = (self.adj_off[v as usize] as usize, self.adj_off[v as usize + 1] as usize);
+            let off = if walk { &self.foot_off } else { &self.adj_off }; let (s, t) = (off[v as usize] as usize, off[v as usize + 1] as usize);
             for i in s..t {
-                let n = self.adj[i]; let e = self.edges[(n / 2) as usize];
+                let n = if walk { self.foot[i] } else { self.adj[i] }; let e = self.edges[(n / 2) as usize];
                 if n == de ^ 1 && t - s > 1 { continue; } // u-turn on the spot only at dead ends
-                if self.bans.contains(&(de, n)) || blocked(self, n) { continue; }
+                if !walk && self.bans.contains(&(de, n)) || blocked(self, n) { continue; }
                 if e.class >= 6 && local_km > 0.0 {
                     let p = ll(self.pos[v as usize]); if dist(p, goal) > local_km * 1e3 && dist(p, start) > local_km * 1e3 { continue; }
                 }
@@ -293,13 +296,21 @@ impl Engine {
         (e - s).max(0.0) as f64
     }
 
+    /// every road both ways, made the first time somebody walks
+    fn on_foot(&mut self) {
+        if !self.foot_off.is_empty() { return; } let n = self.pos.len(); let mut off = vec![0u32; n + 1];
+        for e in &self.edges { off[e.a as usize + 1] += 1; off[e.b as usize + 1] += 1; } for i in 0..n { off[i + 1] += off[i]; }
+        let mut at = off.clone(); let mut v = vec![0u32; off[n] as usize];
+        for (i, e) in self.edges.iter().enumerate() { for (node, de) in [(e.a, i as u32 * 2), (e.b, i as u32 * 2 + 1)] { v[at[node as usize] as usize] = de; at[node as usize] += 1; } }
+        self.foot_off = off; self.foot = v;
+    }
     pub fn route(&mut self, o: (f64, f64), d: (f64, f64), heading: f64, alts: usize) -> String {
-        self.prepare();
+        self.prepare(); if self.walk { self.on_foot(); }
         let os = self.snap(o.0, o.1, heading, 3000.0, 4); let ds = self.snap(d.0, d.1, -1.0, 3000.0, 4);
         if os.is_empty() { return r#"{"error":"origin"}"#.into(); }
         if ds.is_empty() { return r#"{"error":"destination"}"#.into(); }
         let mut found = None; let none = HashSet::new();
-        'x: for km in [12.0, 0.0] { for i in 0..os.len() { for j in 0..ds.len() {
+        'x: for km in if self.walk { [0.0, 0.0] } else { [12.0, 0.0] } { for i in 0..os.len() { for j in 0..ds.len() {
             if i + j > 3 { continue; }
             if let Some(p) = self.search(&os[i], &ds[j], heading, &none, km) { found = Some((p, os[i], ds[j], km)); break 'x; }
         } } }

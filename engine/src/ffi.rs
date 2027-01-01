@@ -21,4 +21,5 @@ fn put(s: String) -> u32 { let mut o = OUT.lock().unwrap(); *o = s; o.len() as u
 #[no_mangle] pub extern "C" fn opposite(key: u32) -> u32 { with(|e| e.opposite(key).unwrap_or(0)) }
 /// bit 1: avoid motorways, bit 2: avoid narrow streets
 #[no_mangle] pub extern "C" fn avoid(bits: u32) { with(|e| e.avoid = bits) }
+#[no_mangle] pub extern "C" fn walk(on: u32) { with(|e| e.walk = on > 0) }
 #[no_mangle] pub extern "C" fn clear_live() { with(|e| e.clear()) }

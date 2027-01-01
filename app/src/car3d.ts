@@ -23,7 +23,19 @@ function car(o: Shape) {
   m.loft(o.cab.map(([y, z, k], i) => ({ y, h: [[W * k, o.cab[i][1] === z && i > 0 && i < o.cab.length - 1 ? o.roof[0] : z], [W * k * (i > 0 && i < o.cab.length - 1 ? .8 : .97), z], [0, z + (i > 0 && i < o.cab.length - 1 ? .05 : .02)]] as [number, number][] })), (b, s) => b < 0 ? null : b === 0 ? GLASS : s === 0 || s === o.cab.length - 2 ? GLASS : rc, .7, .12);
   return { m, c, W };
 }
+/** somebody walking, in four moments of a stride; 'walk' alone is standing */
+function person(t: number) {
+  const m = new Mesh(), C = hex('#27d6e0'), T = hex('#41607f'), S = hex('#dca57f'), H = hex('#2a1d16'), W = hex('#f4f7f8'), sw = t < 0 ? 0 : Math.sin(t / 4 * 2 * Math.PI) * .36;
+  const limb = (x: number, top: P3, foot: P3, w: number, c: Rgb, bias: number) => { const q = (p: P3, k: number): P3[] => [[p[0] - w * k, p[1] - w * k, p[2]], [p[0] + w * k, p[1] - w * k, p[2]], [p[0] + w * k, p[1] + w * k, p[2]], [p[0] - w * k, p[1] + w * k, p[2]]], a = q(foot, .8), b = q(top, 1); void x; for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; m.add([a[i], a[j], b[j], b[i]], c, bias); } m.add(b, c, bias); };
+  for (const s of [1, -1]) { const y = sw * s, z = Math.max(0, -Math.cos((t + (s > 0 ? 0 : 2)) / 4 * 2 * Math.PI)) * (t < 0 ? 0 : .07); limb(s, [s * .11, 0, .9], [s * .11, y, .1 + z], .105, T, 0); m.box(s * .11, y + .06, z, .17, .34, .1, W, .02); limb(s, [s * .3, 0, 1.44], [s * .34, -y * .85, .92], .075, C, .05); m.box(s * .34, -y * .85, .82, .12, .12, .11, S, .05); }
+  m.loft([[-.15, .86, 1.42, .2], [-.06, .82, 1.52, .27], [.07, .82, 1.52, .27], [.16, .86, 1.4, .2]].map(([y, a, b, w]) => ({ y, h: [[0, a], [w * .8, a], [w, b - .12], [w * .6, b], [0, b + .03]] as [number, number][] })), () => C, .15, .1);
+  const q = (a: number, b: number): P3 => [Math.cos(b) * Math.cos(a) * .165, .01 + Math.cos(b) * Math.sin(a) * .18, 1.74 + Math.sin(b) * .19], d = Math.PI / 6; for (let i = 0; i < 12; i++) for (let j = -2; j < 3; j++) { const a = i * d, b = j * d, f = a + d / 2; m.add([q(a, b - d / 2), q(a + d, b - d / 2), q(a + d, b + d / 2), q(a, b + d / 2)], j < 1 && f > .3 && f < 2.84 ? S : H, .25, .1); }
+  m.add(Array.from({ length: 12 }, (_, i) => q(i * d, 2.5 * d)), H, .3);
+  // a small pointer on the ground: from straight above, a head alone does not say which way
+  m.add([[0, 1.02, .02], [-.34, .5, .02], [0, .62, .02], [.34, .5, .02]], W, -3).add([[0, .94, .03], [-.24, .56, .03], [0, .66, .03], [.24, .56, .03]], hex('#0a7f8c'), -2.9); return m;
+}
 function build(k: string): Mesh {
+  if (k.startsWith('walk')) return person(k === 'walk' ? -1 : +k[4]);
   if (k === 'arrow') { const m = new Mesh(), T: [number, number][] = [[0, 2.5], [1.75, -2], [0, -1.15], [-1.75, -2]], z = .75, big = T.map(([x, y]) => [x * 1.2, y * 1.16 + .06] as [number, number]), W = hex('#f4fbfb'), C = hex('#12c2cc'); for (let i = 0; i < 4; i++) { const [a, b] = [big[i], big[(i + 1) % 4]]; m.add([[b[0], b[1], 0], [a[0], a[1], 0], [a[0], a[1], z], [b[0], b[1], z]], hex('#b9d3d8'), -1); } for (const s of [1, -1]) { const half: [number, number][] = s > 0 ? [big[2], big[1], big[0]] : [big[0], big[3], big[2]], in_: [number, number][] = s > 0 ? [T[2], T[1], T[0]] : [T[0], T[3], T[2]]; m.add(half.map(([x, y]) => [x, y, z] as P3), W, 1); m.add(in_.map(([x, y], i) => [x, y, x === 0 ? z + .42 : z + .05] as P3), C, 2, .3); } return m; }
   if (k === 'bike') {
     const m = new Mesh(), R = hex('#e2552b'), J = hex('#27404f'), H = hex('#f3f6f7'), S = hex('#d7a07a'); m.wheel(0, 1.02, .46, .2).wheel(0, -.95, .46, .24);
@@ -47,10 +59,10 @@ function build(k: string): Mesh {
 const made = new Map<string, Mesh>();
 /** yaw: where it points on the screen, 0 = up. pitch: how far the map leans back. size: canvas width in CSS pixels; zoom 1 = a car about 60 px long in a 110 px canvas */
 export function paint3d(cv: HTMLCanvasElement, kind: string, yaw: number, pitch: number, size: number, px = 1) {
-  const k = kind in MARKS ? kind : 'arrow'; if (!made.has(k)) made.set(k, build(k)); const mesh = made.get(k)!, dpr = Math.min(3, devicePixelRatio || 1), n = Math.round(size * dpr); if (cv.width !== n) cv.width = cv.height = n; cv.style.width = cv.style.height = size + 'px';
-  const g = cv.getContext('2d')!, a = -yaw * Math.PI / 180, t = Math.max(0, Math.min(75, pitch)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(t), st = Math.sin(t), q = size / 110 * 12.6 * px * dpr * (k === 'bike' ? 1.35 : k === 'arrow' ? .95 : 1), o = n / 2;
+  const man = kind.startsWith('walk'), k = kind in MARKS || man ? kind : 'arrow'; if (!made.has(k)) made.set(k, build(k)); const mesh = made.get(k)!, dpr = Math.min(3, devicePixelRatio || 1), n = Math.round(size * dpr); if (cv.width !== n) cv.width = cv.height = n; cv.style.width = cv.style.height = size + 'px'; cv.dataset.k = k;
+  const g = cv.getContext('2d')!, a = -yaw * Math.PI / 180, t = Math.max(0, Math.min(75, pitch)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(t), st = Math.sin(t), q = size / 110 * 12.6 * px * dpr * (man ? 2.05 : k === 'bike' ? 1.35 : k === 'arrow' ? .95 : 1), o = n / 2;
   const turn = ([x, y, z]: P3): P3 => [x * ca - y * sa, x * sa + y * ca, z], see = ([x, y, z]: P3) => { const d = z * ct - y * st, s = q * (1 + d * .025); return [o + x * s, o - (y * ct + z * st) * s, d]; };
-  g.clearRect(0, 0, n, n); g.lineJoin = 'round'; const hw = k === 'bike' ? .45 : k === 'arrow' ? 1.7 : 1.08, hl = k === 'bike' ? 1.4 : 2.35;
+  g.clearRect(0, 0, n, n); g.lineJoin = 'round'; const hw = man ? .26 : k === 'bike' ? .45 : k === 'arrow' ? 1.7 : 1.08, hl = man ? .26 : k === 'bike' ? 1.4 : 2.35;
   g.save(); g.filter = `blur(${2.2 * dpr}px)`; g.fillStyle = '#07141b88'; g.beginPath(); const sh: [number, number][] = k === 'arrow' ? [[0, 2.9], [2.1, -2.3], [0, -1.3], [-2.1, -2.3]] : [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]]; sh.forEach(([x, y], i) => { const s = see(turn([x + .12, y - .12, 0])); i ? g.lineTo(s[0], s[1]) : g.moveTo(s[0], s[1]); }); g.fill(); g.restore();
   const L: P3 = [-.42, .32, .85], V: P3 = [0, -st, ct], out: { d: number; s: number[][]; c: string }[] = [];
   for (const f of mesh.f) {
@@ -62,4 +74,4 @@ export function paint3d(cv: HTMLCanvasElement, kind: string, yaw: number, pitch:
 }
 const shots = new Map<string, string>();
 /** a still picture for lists */
-export function shot(k: string): string { let u = shots.get(k); if (!u) { const c = document.createElement('canvas'); paint3d(c, k, 38, 56, 110, 1.35); shots.set(k, u = c.toDataURL()); } return `<img alt="" width="96" height="96" src="${u}">`; }
+export function shot(k: string): string { let u = shots.get(k); if (!u) { const c = document.createElement('canvas'); paint3d(c, k, 38, 56, 110, k === 'walk' ? 1.1 : 1.35); shots.set(k, u = c.toDataURL()); } return `<img alt="" width="96" height="96" src="${u}">`; }
