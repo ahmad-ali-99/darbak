@@ -635,6 +635,17 @@ function initCar() {
 
 /** in the car there is one step from a place to driving there */
 async function carGo(s?: Spot) { if (track) stopNav(); if (!s) return; sel = s; flag(s); await plan(false); if (routes.length) begin(); }
+/** On some screens (a car's window above all) the first drawing surface is dead: everything runs and nothing shows.
+ *  Look at what was really drawn; when it is nothing, a changed size makes the browser give us a new surface. */
+function alive(left = 10) {
+  let done = false; const again = (ms: number) => { if (!done && left > 0) { done = true; setTimeout(() => alive(left - 1), ms); } };
+  map.once('render', () => {
+    const c = map.getCanvas(), g = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null; if (!g || !map.style?._loaded) return again(1500); const b = new Uint8Array(4); let drawn = false;
+    for (let i = 1; i < 6 && !drawn; i++) { g.readPixels(c.width * i / 6 | 0, c.height * i / 6 | 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, b); drawn = b[3] > 0; }
+    if (drawn) return again(left > 7 ? 2500 : 20000); // still fine a little later?
+    const e = map.getContainer(); e.style.height = e.clientHeight - 24 + 'px'; map.resize(); setTimeout(() => { e.style.height = ''; map.resize(); pad(); }, 250); again(1800);
+  }); map.triggerRepaint(); setTimeout(() => again(1500), 4000);
+}
 // ---------- boot ----------
 async function loadNear() { const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, r = regionAt(p.x, p.y); await graph().catch(() => {}); if (r) await graph(r).catch(() => {}); }
 async function boot() {
@@ -649,7 +660,7 @@ async function boot() {
   map.setMissingStyleImageResolver(id => { if (map.hasImage(id)) return; const [k, n] = id === 'arrow' ? ['arrow', ''] as const : id.startsWith('h-') ? ['haz', id.slice(2)] as const : ['cat', id.slice(2)] as const; map.addImage(id, sprite(k, n, theme.dark), { pixelRatio: 2 }); });
   // pins shrink as you zoom out (a small dot over a whole governorate) and never grow past their full size
   let size = ''; const fit = () => { const z = map.getZoom(), k = z >= 14 ? 1 : z <= 7 ? .28 : .28 + (z - 7) / 7 * .72, v = (Math.round(k * 20) / 20).toFixed(2); if (v + (z < 12.5) === size) return; size = v + (z < 12.5); const c = map.getContainer(); c.style.setProperty('--ms', v); c.classList.toggle('far', k < .62); c.classList.toggle('high', z < 12.5); }; map.on('zoom', fit); fit();
-  map.once('load', redraw);
+  map.once('load', redraw); setTimeout(alive, 2500);
   // the data licence asks for a visible credit: plain small text, not something that looks like a warning
   const cr = document.createElement('a'); cr.className = 'credit'; cr.href = 'https://www.openstreetmap.org/copyright'; cr.target = '_blank'; cr.rel = 'noopener'; cr.dir = 'ltr'; cr.textContent = '© OpenStreetMap'; $('#map').after(cr);
   map.on('dragstart', () => { if (follow) { follow = false; wantLocate = false; unpin(); if (track) { if (screen === 'nav') navUI(); } else if (screen === 'home') home(); } });

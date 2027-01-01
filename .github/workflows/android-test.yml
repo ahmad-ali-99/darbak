@@ -2,7 +2,7 @@
 name: android-test
 on:
   workflow_dispatch:
-  push: { branches: [main], paths: ['android/**', 'app/src/native.ts', 'app/src/geo.ts', 'app/e2e/android.cjs', 'app/e2e/car.sh', 'app/e2e/probe.cjs', '.github/workflows/android-test.yml'] }
+  push: { branches: [main], paths: ['android/**', 'app/src/native.ts', 'app/src/geo.ts', 'app/e2e/android.cjs', 'app/e2e/car.sh', '.github/workflows/android-test.yml'] }
 permissions: { contents: read }
 jobs:
   emulator:
