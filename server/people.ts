@@ -1,0 +1,95 @@
+import { DurableObject } from 'cloudflare:workers';
+import { Limit } from './logic';
+const enc = new TextEncoder(), hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map(x => x.toString(16).padStart(2, '0')).join('');
+export const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const rnd = (n = 24) => hex(crypto.getRandomValues(new Uint8Array(n)));
+const same = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+const J = (o: unknown, status = 200) => Response.json(o, { status }), H64 = /^[0-9a-f]{64}$/;
+const text = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f<>\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, n) : '';
+export const userKey = (u: unknown) => { const s = typeof u === 'string' ? u.normalize('NFKC').toLowerCase().trim() : ''; return /^[a-z0-9_.\u0621-\u064a\u0660-\u0669]{3,20}$/.test(s) ? s : ''; };
+abstract class KV<E> extends DurableObject<E> {
+  constructor(ctx: DurableObjectState, env: E) { super(ctx, env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS k(k TEXT PRIMARY KEY, v TEXT NOT NULL)'); }
+  protected get<T>(k: string): T | undefined { const r = this.ctx.storage.sql.exec('SELECT v FROM k WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v as string) : undefined; }
+  protected set(k: string, v: unknown) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO k VALUES(?,?)', k, JSON.stringify(v)); }
+}
+/** One account. The phone turns the password into two keys: one proves who you are, the other locks the data.
+ *  Only a hash of the first and the locked data reach us, so places and settings cannot be read here. */
+interface Acc { u: string; salt: string; h: string; r: string; wp: string; wr: string; data: string; rev: number; made: number }
+export class Account extends KV<unknown> {
+  private bad() { const now = Date.now(), b = (this.get<number[]>('bad') ?? []).filter(t => now - t < 600_000); return b; }
+  private async token() { const t = rnd(); const l = this.get<[string, number][]>('tok') ?? []; l.push([await sha(t), Date.now()]); this.set('tok', l.slice(-8)); return t; }
+  async op(op: string, m: any): Promise<Response> {
+    const a = this.get<Acc>('acc'), blob = (v: unknown, n: number) => typeof v === 'string' && v.length > 0 && v.length <= n;
+    if (op === 'signup') {
+      if (a) return J({ error: 'taken' }, 409); if (!H64.test(m.a) || !H64.test(m.r) || !blob(m.wp, 400) || !blob(m.wr, 400) || !blob(m.data, 90_000)) return J({ error: 'bad' }, 400);
+      const salt = rnd(16); this.set('acc', { u: m.u, salt, h: await sha(salt + m.a), r: await sha(salt + m.r), wp: m.wp, wr: m.wr, data: m.data, rev: 1, made: Date.now() } satisfies Acc); return J({ token: await this.token(), rev: 1 });
+    }
+    if (op === 'login' || op === 'recover') {
+      const bad = this.bad(); if (bad.length >= 8) return J({ error: 'wait' }, 429);
+      const given = op === 'login' ? m.a : m.r, ok = a && H64.test(given) && same(await sha(a.salt + given), op === 'login' ? a.h : a.r);
+      if (!a || !ok) { if (a) this.set('bad', [...bad, Date.now()]); return J({ error: 'wrong' }, 401); }
+      this.set('bad', []); return J({ token: await this.token(), rev: a.rev, data: a.data, w: op === 'login' ? a.wp : a.wr });
+    }
+    const t = this.get<[string, number][]>('tok') ?? [], th = await sha(String(m.token ?? '')); if (!a || !t.some(x => same(x[0], th))) return J({ error: 'signin' }, 401);
+    if (op === 'pull') return J({ rev: a.rev, data: m.rev === a.rev ? undefined : a.data });
+    if (op === 'push') { if (!blob(m.data, 90_000)) return J({ error: 'bad' }, 400); if (m.rev !== a.rev) return J({ error: 'newer', rev: a.rev, data: a.data }, 409); a.data = m.data; a.rev++; this.set('acc', a); return J({ rev: a.rev }); }
+    if (op === 'rekey') { if (!H64.test(m.a) || !blob(m.wp, 400)) return J({ error: 'bad' }, 400); a.salt = a.salt; a.h = await sha(a.salt + m.a); a.wp = m.wp; this.set('acc', a); this.set('tok', t.filter(x => same(x[0], th))); return J({ ok: true }); }
+    if (op === 'logout') { this.set('tok', t.filter(x => !same(x[0], th))); return J({ ok: true }); }
+    if (op === 'delete') { if (!H64.test(m.a) || !same(await sha(a.salt + m.a), a.h)) return J({ error: 'wrong' }, 401); await this.ctx.storage.deleteAll(); this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS k(k TEXT PRIMARY KEY, v TEXT NOT NULL)'); return J({ ok: true }); }
+    return J({ error: 'op' }, 404);
+  }
+  /** small counter per address, so nobody can mass-create or guess codes */
+  hit(kind: string, max: number, per: number): boolean { const now = Date.now(), l = (this.get<number[]>(kind) ?? []).filter(t => now - t < per); if (l.length >= max) return false; l.push(now); this.set(kind, l); return true; }
+  note(msg: string, info: string) { const l = this.get<[number, string, string][]>('notes') ?? []; l.push([Date.now(), msg, info]); this.set('notes', l.slice(-500)); }
+  notes() { return this.get<[number, string, string][]>('notes') ?? []; }
+}
+/** A family or trip group. Where people are lives only on their open connection: never written down, gone when they leave. */
+interface Info { name: string; kind: 'family' | 'trip'; exp: number; owner: string }
+interface Member { id: string; n: string; c: number; a: number; l: number }
+interface Link { id: string; share: boolean; p?: [x: number, y: number, h: number, v: number, at: number] }
+export class Group extends KV<unknown> {
+  private msgs = new Limit(60, 60_000);
+  constructor(ctx: DurableObjectState, env: unknown) { super(ctx, env); ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); }
+  async create(name: string, kind: 'family' | 'trip') { if (this.get('info')) return false; const exp = kind === 'trip' ? Date.now() + 86400_000 : 0; this.set('info', { name: text(name, 30), kind, exp, owner: '' } satisfies Info); await this.ctx.storage.setAlarm(exp || Date.now() + 86400_000 * 2); return true; }
+  peek() { const i = this.info(); return i && { name: i.name, kind: i.kind, n: this.members().length }; }
+  private info() { const i = this.get<Info>('info'); return i && (!i.exp || i.exp > Date.now()) ? i : undefined; }
+  private members() { return this.get<Member[]>('m') ?? []; }
+  private links() { return this.ctx.getWebSockets().map(w => [w, w.deserializeAttachment() as Link] as const); }
+  private view(m: Member) { const l = this.links().filter(q => q[1].id === m.id), p = l.find(q => q[1].share && q[1].p)?.[1].p; return { ...m, on: l.length > 0, share: l.some(q => q[1].share), p }; }
+  private all(o: object, not?: WebSocket) { const s = JSON.stringify(o); for (const w of this.ctx.getWebSockets()) if (w !== not) try { w.send(s); } catch { /* closing */ } }
+  async fetch(req: Request) {
+    const i = this.info(); if (!i) return new Response('gone', { status: 404 }); const k = new URL(req.url).searchParams.get('k') ?? ''; if (!/^[0-9a-f]{32,64}$/.test(k)) return new Response('key', { status: 400 });
+    const id = (await sha('member' + k)).slice(0, 12), m = this.members(); if ((this.get<string[]>('out') ?? []).includes(id)) return new Response('removed', { status: 403 }); if (!m.some(q => q.id === id) && m.length >= 30) return new Response('full', { status: 409 });
+    const [a, b] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(b); b.serializeAttachment({ id, share: false } satisfies Link); return new Response(null, { status: 101, webSocket: a });
+  }
+  async webSocketMessage(w: WebSocket, d: string | ArrayBuffer) {
+    if (typeof d !== 'string' || d.length > 1000) return; const l = w.deserializeAttachment() as Link, now = Date.now(); if (!this.msgs.ok(l.id, now)) return; let m: any; try { m = JSON.parse(d); } catch { return; } const i = this.info(); if (!i) return;
+    const ms = this.members(), num = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : 0;
+    if (m.t === 'hello') { const me: Member = { id: l.id, n: text(m.n, 20) || 'صديق', c: num(m.c, 9), a: num(m.a, 11), l: num(m.l, 99) }, k = ms.findIndex(q => q.id === l.id); if (k < 0) ms.push(me); else ms[k] = me; this.set('m', ms); if (!i.owner) { i.owner = l.id; this.set('info', i); }
+      l.share = !!m.share; if (!l.share) delete l.p; w.serializeAttachment(l); w.send(JSON.stringify({ t: 'g', name: i.name, kind: i.kind, exp: i.exp, owner: i.owner, you: l.id, m: ms.map(q => this.view(q)) })); return this.all({ t: 'm', m: this.view(me) }, w); }
+    const me = ms.find(q => q.id === l.id); if (!me) return;
+    if (m.t === 'pos') { if (!l.share || ![m.x, m.y].every(Number.isFinite) || Math.abs(m.x) > 180 || Math.abs(m.y) > 90) return; l.p = [+m.x.toFixed(5), +m.y.toFixed(5), Math.round(m.h) || 0, Math.max(0, Math.min(260, Math.round(m.v) || 0)), now]; w.serializeAttachment(l); return this.all({ t: 'p', id: l.id, p: l.p }, w); }
+    if (m.t === 'share') { l.share = !!m.on; if (!l.share) delete l.p; w.serializeAttachment(l); return this.all({ t: 'm', m: this.view(me) }); }
+    if (m.t === 'leave') return this.remove(l.id, i);
+    if (m.t === 'kick' && i.owner === l.id && typeof m.id === 'string' && m.id !== l.id) { this.set('out', [...(this.get<string[]>('out') ?? []), m.id].slice(-100)); return this.remove(m.id, i); }
+  }
+  private remove(id: string, i: Info) { const ms = this.members().filter(q => q.id !== id); this.set('m', ms); this.all({ t: 'l', id }); for (const [w, l] of this.links()) if (l.id === id) try { w.close(4001, 'removed'); } catch { /* closed */ } if (i.owner === id && ms.length) { i.owner = ms[0].id; this.set('info', i); this.all({ t: 'o', owner: i.owner }); } if (!ms.length) void this.end(); }
+  private async end() { this.all({ t: 'end' }); for (const w of this.ctx.getWebSockets()) try { w.close(4000, 'end'); } catch { /* closed */ } await this.ctx.storage.deleteAlarm(); this.ctx.storage.sql.exec('DELETE FROM k'); }
+  async alarm() { const i = this.get<Info>('info'); if (!i) return; if (i.exp && i.exp <= Date.now() || !this.members().length) return this.end(); if (i.exp) await this.ctx.storage.setAlarm(i.exp); }
+  async webSocketClose(w: WebSocket) { const l = w.deserializeAttachment() as Link; try { w.close(); } catch { /* closed */ } const me = this.members().find(q => q.id === l.id); if (me) { const v = this.view(me), others = this.links().some(q => q[0] !== w && q[1].id === l.id); this.all({ t: 'm', m: others ? v : { ...v, on: false, share: false, p: undefined } }, w); } }
+}
+const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; ADMIN?: string }
+export async function api(op: string, req: Request, env: PeopleEnv): Promise<Response> {
+  const body = await req.text(); if (body.length > 100_000) return J({ error: 'big' }, 413); let m: any; try { m = JSON.parse(body); } catch { return J({ error: 'bad' }, 400); } if (!m || typeof m !== 'object') return J({ error: 'bad' }, 400);
+  const day = new Date().toISOString().slice(0, 10), gate = env.ACCOUNT.getByName('gate/' + (await sha(day + (req.headers.get('CF-Connecting-IP') ?? ''))).slice(0, 24)), DAY = 86400_000;
+  if (['signup', 'login', 'recover', 'pull', 'push', 'rekey', 'logout', 'delete'].includes(op)) {
+    const u = userKey(m.u); if (!u) return J({ error: 'name' }, 400); if (op === 'signup' && !await gate.hit('signup', 20, DAY)) return J({ error: 'wait' }, 429); if ((op === 'login' || op === 'recover') && !await gate.hit('login', 60, 3600_000)) return J({ error: 'wait' }, 429);
+    return env.ACCOUNT.getByName('user/' + u).op(op, { ...m, u });
+  }
+  if (op === 'group') { if (!await gate.hit('group', 30, DAY)) return J({ error: 'wait' }, 429); const kind = m.kind === 'family' ? 'family' : 'trip'; for (let i = 0; i < 5; i++) { const code = [...crypto.getRandomValues(new Uint8Array(8))].map(b => ABC[b % ABC.length]).join(''); if (await env.GROUP.getByName(code).create(text(m.name, 30), kind)) return J({ code }); } return J({ error: 'retry' }, 500); }
+  if (op === 'peek') { const c = String(m.code ?? '').toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return J({ error: 'none' }, 404); if (!await gate.hit('peek', 60, 3600_000)) return J({ error: 'wait' }, 429); const g = await env.GROUP.getByName(c).peek(); return g ? J(g) : J({ error: 'none' }, 404); }
+  if (op === 'feedback') { const t = typeof m.text === 'string' ? m.text.trim().slice(0, 1500) : ''; if (t.length < 3) return J({ error: 'bad' }, 400); if (!await gate.hit('feedback', 10, DAY)) return J({ error: 'wait' }, 429); await env.ACCOUNT.getByName('inbox').note(t, text(m.info, 200)); return J({ ok: true }); }
+  if (op === 'inbox') return env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)) ? J(await env.ACCOUNT.getByName('inbox').notes()) : J({ error: 'no' }, 403);
+  return J({ error: 'op' }, 404);
+}

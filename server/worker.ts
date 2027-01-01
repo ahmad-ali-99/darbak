@@ -1,27 +1,33 @@
 import { DurableObject } from 'cloudflare:workers';
+import { Account, api, Group, type PeopleEnv } from './people';
+export { Account, Group };
 import { check, Limit, slot, Speeds, Usual, TTL, twin, vote, type Report } from './logic';
-interface Env { ROOM: DurableObjectNamespace<Room>; ORIGINS?: string; /** shorter timers, for tests only */ TICK_MS?: string; KEEP_MS?: string }
+interface Env extends PeopleEnv { ROOM: DurableObjectNamespace<Room>; ORIGINS?: string; /** shorter timers, for tests only */ TICK_MS?: string; KEEP_MS?: string }
 const ROOMS = /^IQ-(BG|BA|NI|AR|SU|DA|KI|AN|SD|DI|BB|KA|NA|QA|WA|DQ|MA|MU|HA)$/;
 export default {
   async fetch(req: Request, env: Env) {
-    const u = new URL(req.url), m = /^\/live\/([A-Z-]+)$/.exec(u.pathname);
-    if (u.pathname === '/health') return new Response('ok');
-    if (!m || !ROOMS.test(m[1])) return new Response('not found', { status: 404 });
-    if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
-    const o = req.headers.get('Origin') ?? '', ok = (env.ORIGINS ?? '').split(',').filter(Boolean);
-    if (ok.length && !ok.includes(o)) return new Response('forbidden', { status: 403 });
+    const u = new URL(req.url), m = /^\/live\/([A-Z-]+)$/.exec(u.pathname), o = req.headers.get('Origin') ?? '', ok = (env.ORIGINS ?? '').split(',').filter(Boolean), good = !ok.length || ok.includes(o);
+    if (u.pathname === '/health') return new Response('ok'); const a = /^\/api\/([a-z]{3,10})$/.exec(u.pathname), g = /^\/group\/([A-Z2-9]{8})$/.exec(u.pathname);
+    if (a) {
+      const cors: Record<string, string> = good && o ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors }); if (req.method !== 'POST' || !good) return new Response('forbidden', { status: 403 });
+      const r = await api(a[1], req, env), h = new Headers(r.headers); for (const [k, v] of Object.entries(cors)) h.set(k, v); h.set('Cache-Control', 'no-store'); return new Response(r.body, { status: r.status, headers: h });
+    }
+    if (!g && (!m || !ROOMS.test(m[1]))) return new Response('not found', { status: 404 });
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 }); if (!good) return new Response('forbidden', { status: 403 });
+    if (g) return env.GROUP.getByName(g[1]).fetch(req);
     // changes only if the way road ids are made ever changes
     const v = (u.searchParams.get('v') ?? '').replace(/[^\w.-]/g, '').slice(0, 24); if (!v) return new Response('version', { status: 400 });
-    return env.ROOM.get(env.ROOM.idFromName(`${m[1]}/${v}`)).fetch(req);
+    return env.ROOM.get(env.ROOM.idFromName(`${m![1]}/${v}`)).fetch(req);
   },
 };
 /** One governorate. Sleeps between messages (hibernation), so quiet rooms cost nothing.
  *  Reports are stored; speeds live only in memory and are never tied to a person. */
-type Me = { id: string; ip: string; /** own last road speeds: rides on the socket, so it survives a nap without being stored */ s?: [key: number, kph: number, at: number][] };
+type Me = { id: string; ip: string; /** own last road speeds: rides on the socket, so it survives a nap without being stored */ s?: [key: number, kph: number, at: number][]; /** only if this driver chose to be seen: x, y, heading, km/h, face, colour, level, time */ d?: number[] };
 export class Room extends DurableObject<Env> {
   private reports = new Map<string, Report>(); private voted = new Map<string, string[]>(); private tick: number; private keep: number; private speeds: Speeds; private usual = new Usual(); private slotSent = -1;
   private rep = new Limit(40, 3600_000); private votes = new Limit(300, 3600_000); private mine = new Limit(6, 3600_000); private msgs = new Limit(120, 60_000);
-  private salt = ''; private last = 0; private due = false; private alarmAt = 0; private stale = false; private marked = false;
+  private salt = ''; private last = 0; private due = false; private seenAt = 0; private seenDue = false; private alarmAt = 0; private stale = false; private marked = false;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env); this.tick = +(env.TICK_MS ?? 60_000); this.keep = +(env.KEEP_MS ?? 300_000); this.speeds = new Speeds(2, this.keep); const q = ctx.storage.sql; q.exec('CREATE TABLE IF NOT EXISTS r(id TEXT PRIMARY KEY, j TEXT NOT NULL, exp INTEGER NOT NULL)'); q.exec('CREATE TABLE IF NOT EXISTS u(s INTEGER, k INTEGER, v REAL, n INTEGER, PRIMARY KEY(s, k)) WITHOUT ROWID'); q.exec('CREATE TABLE IF NOT EXISTS k(k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     for (const x of q.exec('SELECT j FROM r')) { const { v, ...r } = JSON.parse(x.j as string); this.reports.set(r.id, r); this.voted.set(r.id, v ?? []); }
@@ -59,10 +65,11 @@ export class Room extends DurableObject<Env> {
   /** at most one traffic update a second, and only when something changed */
   private soon() { if (this.due) return; const w = this.last + 1000 - Date.now(); if (w <= 0) return this.flush(); this.due = true; setTimeout(() => this.flush(), w); }
   async webSocketMessage(w: WebSocket, d: string | ArrayBuffer) { this.wake(); try { this.got(w, w.deserializeAttachment() as Me, d); } catch { /* bad message */ } }
-  async webSocketClose(w: WebSocket) { try { w.close(); } catch { /* already closed */ } }
+  async webSocketClose(w: WebSocket) { const seen = !!(w.deserializeAttachment() as Me | null)?.d; try { w.close(); } catch { /* already closed */ } if (seen) { w.serializeAttachment(null); this.show(); } }
   private got(w: WebSocket, me: Me, d: unknown) {
     if (typeof d !== 'string' || d.length > 2000) return; const now = Date.now(); if (!this.msgs.ok(me.id, now)) return; const m = JSON.parse(d);
     if (m.t === 'spd') { this.speeds.add(me.id, m.s, now); this.remember(w, me, m.s, now); this.soon(); this.plan(); return; }
+    if (m.t === 'drv') { const ok = Array.isArray(m.d) && m.d.length === 7 && m.d.every(Number.isFinite) && m.d[0] > 38.7 && m.d[0] < 48.8 && m.d[1] > 29 && m.d[1] < 37.5; if (ok) me.d = [+m.d[0].toFixed(4), +m.d[1].toFixed(4), Math.round(m.d[2] / 10) * 10, Math.max(0, Math.min(220, Math.round(m.d[3]))), m.d[4] & 15, m.d[5] & 15, Math.min(99, m.d[6] | 0), now]; else delete me.d; w.serializeAttachment(me); return this.show(); }
     if (m.t === 'vote') { const r = this.reports.get(m.id); if (r && this.votes.ok(me.ip, now)) this.cast(r, me, !!m.up, now); return; }
     if (m.t !== 'rep' || !check(m)) return;
     const t = twin(this.reports.values(), m); if (t) return this.cast(t, me, true, now);
@@ -70,9 +77,11 @@ export class Room extends DurableObject<Env> {
     const r: Report = { id: crypto.randomUUID().slice(0, 12), k: m.k, x: +m.x.toFixed(5), y: +m.y.toFixed(5), key: m.key, at: now, exp: now + TTL[m.k], up: 1, down: 0 };
     this.reports.set(r.id, r); this.voted.set(r.id, [me.id + '+', me.ip + '+']); this.save(r); this.all({ t: 'r', r, n: true });
   }
+  /** who chose to be seen, at most every 3 seconds. The id is this connection's only: it cannot be followed from one trip to the next */
+  private show() { if (this.seenDue) return; const w = this.seenAt + 3000 - Date.now(), go = () => { this.seenDue = false; this.seenAt = Date.now(); const d: unknown[] = []; for (const s of this.ctx.getWebSockets()) { const m = s.deserializeAttachment() as Me | null; if (m?.d && Date.now() - m.d[7] < 20_000 && d.length < 300) d.push([m.id.slice(0, 8), ...m.d.slice(0, 7)]); } this.all({ t: 'd', d }); }; if (w <= 0) return go(); this.seenDue = true; setTimeout(go, w); }
   private remember(w: WebSocket, me: Me, s: unknown, now: number) {
     if (!Array.isArray(s)) return; const m = new Map((me.s ?? []).filter(q => now - q[2] < this.keep).map(q => [q[0], q])); for (const q of s.slice(0, 20)) if (Array.isArray(q) && Number.isInteger(q[0]) && q[1] >= 0 && q[1] <= 180) { m.delete(q[0]); m.set(q[0], [q[0], Math.round(q[1]), now]); }
-    w.serializeAttachment({ id: me.id, ip: me.ip, s: [...m.values()].slice(-40) } satisfies Me);
+    w.serializeAttachment({ ...me, s: [...m.values()].slice(-40) } satisfies Me);
   }
   private cast(r: Report, me: Me, up: boolean, now: number) {
     // one "still there" and one "gone" per phone; carriers here share addresses, so allow a few per address

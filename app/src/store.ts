@@ -1,9 +1,10 @@
 import type { Mode } from './sun';
 export interface Spot { n: string; x: number; y: number; c?: string; sub?: string; ph?: string; hrs?: string }
-interface S { home?: Spot; work?: Spot; saved: Spot[]; recent: Spot[]; mode: Mode; three: boolean; lite: boolean | null; voice: boolean; share: boolean | null; traffic: boolean; view?: [number, number, number]; edits: any[]; avoid: number; alerts: boolean; parked?: Spot & { at: number }; trips: { n: number; m: number; s: number } }
-const D: S = { saved: [], recent: [], mode: 'auto', three: true, lite: null, voice: true, share: null, traffic: true, edits: [], avoid: 0, alerts: true, trips: { n: 0, m: 0, s: 0 } };
+interface S { home?: Spot; work?: Spot; saved: Spot[]; recent: Spot[]; mode: Mode; three: boolean; lite: boolean | null; voice: boolean; share: boolean | null; traffic: boolean; view?: [number, number, number]; edits: any[]; avoid: number; alerts: boolean; parked?: Spot & { at: number }; trips: { n: number; m: number; s: number }; prof: { n: string; a: number; c: number; mk: string }; pts: number; seen: boolean; sound: boolean; groups: { code: string; kind: 'family' | 'trip'; name: string; k: string; share: boolean }[] }
+const D: S = { saved: [], recent: [], mode: 'auto', three: true, lite: null, voice: true, share: null, traffic: true, edits: [], avoid: 0, alerts: true, trips: { n: 0, m: 0, s: 0 }, prof: { n: '', a: 0, c: 4, mk: 'arrow' }, pts: 0, seen: false, sound: true, groups: [] };
 export const S: S = { ...D, ...JSON.parse(localStorage.getItem('darbak') ?? '{}') };
-export const save = () => { try { localStorage.setItem('darbak', JSON.stringify(S)); } catch { /* private mode */ } };
+const hooks: (() => void)[] = []; export const onSave = (f: () => void) => { hooks.push(f); };
+export const save = () => { hooks.forEach(f => f()); try { localStorage.setItem('darbak', JSON.stringify(S)); } catch { /* private mode */ } };
 export const same = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
 export function visited(s: Spot) { S.recent = [s, ...S.recent.filter(r => !same(r, s))].slice(0, 12); save(); }
 /** weak phones get flat buildings and no relief shading */
