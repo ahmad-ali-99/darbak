@@ -103,6 +103,13 @@ for q in EX["p"]:
     near[a,b].append(p); allp.append(p)
 print("added from Foursquare and GeoNames",len(allp)-ex0)
 P=allp; after=collections.Counter(p[2] for p in P); print("sources: osm/outlines",len(O)); print("places by kind (before -> after):",{c:(before[c],after[c]) for c in ("fuel","mosque","pharmacy","hospital","bank","school","market","parking","food","police")})
+# ---- places people added in the app, already reviewed: they win over everything, and closed or corrected entries go
+PE=(json.load(open(RAW+"/people.json")) if os.path.exists(RAW+"/people.json") else {}).get("add",[])
+for q in PE:
+    if q["kind"]!="add": P=[p for p in P if not(p[0]==q["was"] and np.hypot((p[3]-q["wx"])*cosl,p[4]-q["wy"])*111195<120)]
+for q in PE:
+    if q["kind"]!="gone" and not any(o["kind"]!="add" and o is not q and o["was"]==q["n"] and np.hypot((o["wx"]-q["x"])*cosl,o["wy"]-q["y"])*111195<120 for o in PE): P.append([q["n"],"",q["c"] if q["c"] in CATS else "other",q["x"],q["y"],1.,q["ph"],""])
+print("places from people",len(PE))
 # ---- entrances of the big places: nobody has named most of them, but the ground is mapped. An entrance is a mapped gate on the
 # edge, or a road crossing it. It is named by its side and the street outside, never by an invented name
 VK={"park":"park","theme_park":"park","zoo":"park","university":"university","college":"university","hospital":"hospital","stadium":"sport","cemetery":"tourism","fairground":"entertainment"}

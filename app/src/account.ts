@@ -8,7 +8,7 @@ const keep = () => mine ? localStorage.setItem(KEY, JSON.stringify(mine)) : loca
 const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).join(''), un = (s: string) => new Uint8Array((s.match(/../g) ?? []).map(x => parseInt(x, 16))), te = new TextEncoder();
 const b64 = (b: Uint8Array) => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }, ub = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 export class Fail extends Error {}
-const SAY: Record<string, string> = { taken: 'هذا الاسم مستخدم، اختر اسمًا آخر', wrong: 'الاسم أو كلمة المرور غير صحيحة', wait: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا', name: 'الاسم من 3 إلى 20 حرفًا أو رقمًا، من دون مسافات', signin: 'سجّل الدخول من جديد', none: 'لا توجد مجموعة بهذا الرمز' };
+const SAY: Record<string, string> = { taken: 'هذا الاسم مستخدم، اختر اسمًا آخر', wrong: 'الاسم أو كلمة المرور غير صحيحة', wait: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا', name: 'الاسم من 3 إلى 20 حرفًا أو رقمًا، من دون مسافات', signin: 'سجّل الدخول من جديد', none: 'لا توجد مجموعة بهذا الرمز', secret: 'لا تُضاف المواقع الأمنية والعسكرية حفاظًا على السلامة', no: 'هذه الصفحة للمراجعين فقط' };
 export async function post(op: string, body: object): Promise<any> {
   if (!base()) throw new Fail('الخدمة غير متاحة حاليًا'); let r: Response; try { r = await fetch(`${base()}/api/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) }); } catch { throw new Fail('يلزم الاتصال بالإنترنت'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Fail(SAY[j.error] ?? 'حدث خطأ، حاول مجددًا'), { code: j.error, j }); return j;

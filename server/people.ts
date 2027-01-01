@@ -38,6 +38,9 @@ export class Account extends KV<unknown> {
     if (op === 'delete') { if (!H64.test(m.a) || !same(await sha(a.salt + m.a), a.h)) return J({ error: 'wrong' }, 401); await this.ctx.storage.deleteAll(); this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS k(k TEXT PRIMARY KEY, v TEXT NOT NULL)'); return J({ ok: true }); }
     return J({ error: 'op' }, 404);
   }
+  /** is this key signed in, and since when does the account exist: a deleted and re-taken name is not the same person */
+  async who(token: string) { const a = this.get<Acc>('acc'), th = await sha(token); return a && (this.get<[string, number][]>('tok') ?? []).some(x => same(x[0], th)) ? a.made : 0; }
+  born() { return this.get<Acc>('acc')?.made ?? 0; }
   /** small counter per address, so nobody can mass-create or guess codes */
   hit(kind: string, max: number, per: number): boolean { const now = Date.now(), l = (this.get<number[]>(kind) ?? []).filter(t => now - t < per); if (l.length >= max) return false; l.push(now); this.set(kind, l); return true; }
   note(msg: string, info: string) { const l = this.get<[number, string, string][]>('notes') ?? []; l.push([Date.now(), msg, info]); this.set('notes', l.slice(-500)); }
@@ -81,9 +84,38 @@ export class Group extends KV<unknown> {
   async alarm() { const i = this.get<Info>('info'); if (!i) return; if (i.exp && i.exp <= Date.now() || !this.members().length) return this.end(); if (i.exp) await this.ctx.storage.setAlarm(i.exp); }
   async webSocketClose(w: WebSocket) { const l = w.deserializeAttachment() as Link; try { w.close(); } catch { /* closed */ } const me = this.members().find(q => q.id === l.id); if (me) { const v = this.view(me), others = this.links().some(q => q[0] !== w && q[1].id === l.id); this.all({ t: 'm', m: others ? v : { ...v, on: false, share: false, p: undefined } }, w); } }
 }
+/** Places people suggest. Nothing here is shown to anyone until a reviewer publishes it. */
+interface Sug { id: string; kind: 'add' | 'fix' | 'gone'; n: string; c: string; x: number; y: number; ph: string; note: string; ar: string; was: string; wx: number; wy: number; at: number; v: number }
+const SECRET = /معسكر|ثكن[ةه]|عسكري|استخبارات|مخابرات|[اأ]من (وطني|قومي)|ال[أا]من الوطني|مكافح[ةه] ال[اإ]رهاب|الحشد|لواء \d|فوج |سيطر[ةه]|نقط[ةه] تفتيش|وزار[ةه] الدفاع|military|army|check ?point/i;
+const flat = (s: string) => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase(), far = (a: { x: number; y: number }, x: number, y: number) => Math.hypot((a.x - x) * .84, a.y - y) * 111195;
+export class Places extends KV<unknown> {
+  constructor(ctx: DurableObjectState, env: unknown) { super(ctx, env); ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS s(id TEXT PRIMARY KEY, st INTEGER NOT NULL, rev INTEGER NOT NULL, at INTEGER NOT NULL, d TEXT NOT NULL, by TEXT NOT NULL); CREATE INDEX IF NOT EXISTS s1 ON s(st, at); CREATE INDEX IF NOT EXISTS s2 ON s(rev)'); }
+  private rows(q: string, ...a: unknown[]) { return this.ctx.storage.sql.exec(q, ...a).toArray() as unknown as { id: string; st: number; rev: number; d: string }[]; }
+  private count() { return (this.ctx.storage.sql.exec('SELECT count(*) AS n FROM s WHERE st = 0').one() as { n: number }).n; }
+  add(m: any): { id?: string; error?: string } {
+    const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : NaN, x = num(m.x), y = num(m.y), kind = ['add', 'fix', 'gone'].includes(m.kind) ? m.kind : 'add', n = text(m.n, 80);
+    if (!(x > 38.7 && x < 48.8 && y > 29 && y < 37.5) || n.length < 2) return { error: 'bad' }; if (SECRET.test(n) || SECRET.test(text(m.note, 300))) return { error: 'secret' };
+    // the same suggestion from someone else is a second voice, not a second row
+    for (const r of this.rows('SELECT * FROM s WHERE st = 0 ORDER BY at DESC LIMIT 2000')) { const d = JSON.parse(r.d) as Sug; if (d.kind === kind && flat(d.n) === flat(n) && far(d, x, y) < 120) { d.v++; if (!d.ph) d.ph = text(m.ph, 20).replace(/[^+\d]/g, ''); this.ctx.storage.sql.exec('UPDATE s SET d = ? WHERE id = ?', JSON.stringify(d), d.id); return { id: d.id }; } }
+    if (this.count() >= 20000) return { error: 'wait' };
+    const s: Sug = { id: rnd(8), kind, n, c: /^[a-z]{2,15}$/.test(m.c) ? m.c : 'other', x, y, ph: text(m.ph, 20).replace(/[^+\d]/g, ''), note: text(m.note, 300), ar: text(m.ar, 60), was: text(m.was, 90), wx: num(m.wx) || 0, wy: num(m.wy) || 0, at: Date.now(), v: 1 };
+    this.ctx.storage.sql.exec('INSERT INTO s VALUES(?,0,0,?,?,?)', s.id, s.at, JSON.stringify(s), ''); return { id: s.id };
+  }
+  /** what changed for everyone since the phone last asked */
+  since(rev: number) { const l = this.rows('SELECT * FROM s WHERE rev > ? ORDER BY rev LIMIT 5000', rev), pub = l.filter(r => r.st === 1).map(r => { const { note: _n, at: _a, v: _v, ...d } = JSON.parse(r.d) as Sug; return d; }); return { rev: l.length ? l[l.length - 1].rev : rev, add: pub, del: rev ? l.filter(r => r.st !== 1).map(r => r.id) : [] }; }
+  status(ids: unknown) { return Array.isArray(ids) ? Object.fromEntries(ids.slice(0, 100).filter(i => typeof i === 'string').flatMap(i => this.rows('SELECT * FROM s WHERE id = ?', i).map(r => [r.id, r.st]))) : {}; }
+  queue() { return { n: this.count(), l: this.rows('SELECT * FROM s WHERE st = 0 ORDER BY at LIMIT 30').map(r => JSON.parse(r.d) as Sug) }; }
+  /** st: 1 publish, 2 refuse, 0 back to waiting. The reviewer may correct it on the way */
+  decide(id: string, st: number, e: any, who: string) {
+    const r = this.rows('SELECT * FROM s WHERE id = ?', id)[0]; if (!r || ![0, 1, 2].includes(st)) return false; const d = JSON.parse(r.d) as Sug, x = Number(e?.x), y = Number(e?.y);
+    if (e) { const n = text(e.n, 80); if (n.length > 1) d.n = n; if (/^[a-z]{2,15}$/.test(e.c)) d.c = e.c; if (x > 38.7 && x < 48.8 && y > 29 && y < 37.5) { d.x = x; d.y = y; } }
+    const rev = st === 0 && r.st === 0 ? 0 : (this.get<number>('rev') ?? 0) + 1; if (rev) this.set('rev', rev); this.ctx.storage.sql.exec('UPDATE s SET st = ?, rev = ?, d = ?, by = ? WHERE id = ?', st, rev, JSON.stringify(d), who, id); return true;
+  }
+}
 const until = (u: unknown) => Number.isFinite(u) && (u as number) > Date.now() ? Math.min(u as number, Date.now() + 7 * 86400_000) : 0;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
-export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; ADMIN?: string }
+export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; PLACES: DurableObjectNamespace<Places>; ADMIN?: string; /** name@time the account was made, separated by commas */ REVIEWERS?: string }
+export const places = (env: PeopleEnv) => env.PLACES.getByName('iraq');
 export async function api(op: string, req: Request, env: PeopleEnv): Promise<Response> {
   const body = await req.text(); if (body.length > 100_000) return J({ error: 'big' }, 413); let m: any; try { m = JSON.parse(body); } catch { return J({ error: 'bad' }, 400); } if (!m || typeof m !== 'object') return J({ error: 'bad' }, 400);
   const day = new Date().toISOString().slice(0, 10), gate = env.ACCOUNT.getByName('gate/' + (await sha(day + (req.headers.get('CF-Connecting-IP') ?? ''))).slice(0, 24)), DAY = 86400_000;
@@ -94,6 +126,14 @@ export async function api(op: string, req: Request, env: PeopleEnv): Promise<Res
   if (op === 'group') { if (!await gate.hit('group', 30, DAY)) return J({ error: 'wait' }, 429); const kind = m.kind === 'family' ? 'family' : 'trip'; for (let i = 0; i < 5; i++) { const code = [...crypto.getRandomValues(new Uint8Array(8))].map(b => ABC[b % ABC.length]).join(''); if (await env.GROUP.getByName(code).create(text(m.name, 30), kind)) return J({ code }); } return J({ error: 'retry' }, 500); }
   if (op === 'peek') { const c = String(m.code ?? '').toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return J({ error: 'none' }, 404); if (!await gate.hit('peek', 60, 3600_000)) return J({ error: 'wait' }, 429); const g = await env.GROUP.getByName(c).peek(); return g ? J(g) : J({ error: 'none' }, 404); }
   if (op === 'feedback') { const t = typeof m.text === 'string' ? m.text.trim().slice(0, 1500) : ''; if (t.length < 3) return J({ error: 'bad' }, 400); if (!await gate.hit('feedback', 10, DAY)) return J({ error: 'wait' }, 429); await env.ACCOUNT.getByName('inbox').note(t, text(m.info, 200)); return J({ ok: true }); }
+  if (op === 'suggest') { if (!await gate.hit('suggest', 60, DAY)) return J({ error: 'wait' }, 429); const r = await places(env).add(m); return J(r, r.error ? r.error === 'wait' ? 429 : 400 : 200); }
+  if (op === 'mine') return J(await places(env).status(m.ids));
+  if (op === 'queue' || op === 'decide') {
+    const u = userKey(m.u), boss = !!env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)), made = !boss && u && typeof m.token === 'string' ? await env.ACCOUNT.getByName('user/' + u).who(m.token) : 0;
+    if (!boss && !(made && (env.REVIEWERS ?? '').split(',').includes(`${u}@${made}`))) return J({ error: 'no' }, 403);
+    return op === 'queue' ? J(await places(env).queue()) : J({ ok: await places(env).decide(String(m.id), Number(m.st), m.e, boss ? 'admin' : u) });
+  }
+  if (op === 'born') return env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)) ? J({ made: await env.ACCOUNT.getByName('user/' + userKey(m.u)).born() }) : J({ error: 'no' }, 403);
   if (op === 'inbox') return env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)) ? J(await env.ACCOUNT.getByName('inbox').notes()) : J({ error: 'no' }, 403);
   return J({ error: 'op' }, 404);
 }

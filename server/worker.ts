@@ -1,13 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
-import { Account, api, Group, type PeopleEnv } from './people';
-export { Account, Group };
+import { Account, api, Group, Places, places, type PeopleEnv } from './people';
+export { Account, Group, Places };
 import { check, Limit, slot, Speeds, Usual, TTL, twin, vote, type Report } from './logic';
 interface Env extends PeopleEnv { ROOM: DurableObjectNamespace<Room>; ORIGINS?: string; /** shorter timers, for tests only */ TICK_MS?: string; KEEP_MS?: string }
 const ROOMS = /^IQ-(BG|BA|NI|AR|SU|DA|KI|AN|SD|DI|BB|KA|NA|QA|WA|DQ|MA|MU|HA)$/;
 export default {
   async fetch(req: Request, env: Env) {
     const u = new URL(req.url), m = /^\/live\/([A-Z-]+)$/.exec(u.pathname), o = req.headers.get('Origin') ?? '', ok = (env.ORIGINS ?? '').split(',').filter(Boolean), good = !ok.length || ok.includes(o);
-    if (u.pathname === '/health') return new Response('ok'); const a = /^\/api\/([a-z]{3,10})$/.exec(u.pathname), g = /^\/group\/([A-Z2-9]{8})$/.exec(u.pathname);
+    if (u.pathname === '/health') return new Response('ok');
+    if (u.pathname === '/places' && req.method === 'GET') return Response.json(await places(env).since(Math.max(0, Number(u.searchParams.get('since')) || 0)), { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=60' } }); const a = /^\/api\/([a-z]{3,10})$/.exec(u.pathname), g = /^\/group\/([A-Z2-9]{8})$/.exec(u.pathname);
     if (a) {
       const cors: Record<string, string> = good && o ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors }); if (req.method !== 'POST' || !good) return new Response('forbidden', { status: 403 });

@@ -6,7 +6,7 @@ const out = (n: number) => new TextDecoder().decode(new Uint8Array(mem.buffer, X
 
 export interface Hazard { k: string; x: number; y: number; s: number }
 export interface Hit { hrs?: string; in?: string; off?: number; c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string; /** an entrance of the result above it */ door?: boolean; sc?: number }
-interface Row extends Hit { k: string; t: string[]; a: number; p: Par; /** own name without filler words */ h: string[] }
+interface Row extends Hit { k: string; t: string[]; a: number; p: Par; /** own name without filler words */ h: string[]; /** added by people */ u?: boolean }
 interface Par { show: string; k: string }
 const rows: Row[] = [], have = new Set<number>(); let cats: string[] = [];
 const MAP: Record<string, string> = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ی': 'ي', 'ێ': 'ي', 'ې': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ۆ': 'و', 'ۇ': 'و', 'ة': 'ه', 'ە': 'ه', 'ہ': 'ه', 'ھ': 'ه', 'گ': 'ك', 'ک': 'ك', 'چ': 'ج', 'پ': 'ب', 'ڤ': 'ف', 'ژ': 'ز', 'ڕ': 'ر', 'ڵ': 'ل' };
@@ -17,6 +17,14 @@ const catOf = new Map<string, string>(); for (const [c, w] of Object.entries(WOR
 for (const [p, c] of [['محطة وقود', 'fuel'], ['محطات وقود', 'fuel'], ['مركز تجاري', 'mall'], ['موقف سيارات', 'parking'], ['خدمات سيارات', 'car'], ['دائرة حكومية', 'gov'], ['سوق', 'market'], ['متجر', 'shop']]) { catOf.set(norm(p), c); catOf.set(toks(p).join(' '), c); }
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot((bx - ax) * Math.cos((ay + by) / 2 * Math.PI / 180), by - ay) * 111195;
 
+/** reviewed places from people sit beside the built-in ones; a correction or a closed place also hides the old entry */
+interface Given { id: string; kind: string; n: string; c: string; x: number; y: number; ph: string; ar: string; was: string; wx: number; wy: number }
+let given: Given[] = [], off: Row[] = [];
+function weave() {
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].u) rows.splice(i, 1); for (const r of off) rows.push(r); off = [];
+  const old = given.filter(p => p.kind !== 'add' && p.was); if (old.length) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (old.some(p => p.was === r.n && Math.abs(p.wy - r.y) < .002 && dist(p.wx, p.wy, r.x, r.y) < 120)) { off.push(r); rows.splice(i, 1); } }
+  for (const p of given) if (p.kind !== 'gone') { const ar = toks(p.n), w = toks(p.ar); for (const t of [...ar, ...w]) vocab.add(t); rows.push({ c: Math.max(0, cats.indexOf(p.c)), r: 3, x: p.x, y: p.y, n: p.n, en: '', ph: p.ph, g: 0, k: ' ' + ar.join(' '), t: ar, a: ar.length, h: [], p: { show: p.ar, k: ' ' + w.join(' ') }, u: true }); }
+}
 function addRows(g: number, buf: ArrayBuffer) {
   if (have.has(g)) return; have.add(g);
   let par: Par[] = []; const none: Par = { show: '', k: '' };
@@ -149,7 +157,10 @@ const HK = ['camera', 'bump']; const hazard: { k: string; x: number; y: number }
 const api: Record<string, (...a: any[]) => any> = {
   cats: (c: string[]) => { cats = c; areaCat = c.indexOf('area'); streetCat = c.indexOf('street'); gateCat = c.indexOf('gate'); },
   graph: (i: number, b: ArrayBuffer) => { const p = X.alloc(b.byteLength); new Uint8Array(mem.buffer, p, b.byteLength).set(new Uint8Array(b)); if (X.load(i, p, b.byteLength)) throw new Error('graph'); },
-  rows: addRows, results, doors: (n: string, at: Pt, x: number, y: number) => withGates([{ c: 0, r: 0, n, en: '', ph: '', g: 0, x, y }], at, true).slice(1), search, around, avoid: (b: number) => X.avoid(b),
+  rows: (g: number, b: ArrayBuffer) => { addRows(g, b); if (given.some(p => p.kind !== 'add')) weave(); }, people: (l: Given[]) => { given = l; weave(); },
+  /** what is already known right here: helps a reviewer see a double */
+  nearby: (x: number, y: number) => rows.filter(r => r.c !== areaCat && r.c !== streetCat && Math.abs(r.y - y) < .001 && dist(x, y, r.x, r.y) < 80).map(r => ({ n: r.n, d: dist(x, y, r.x, r.y) })).sort((a, b) => a.d - b.d).slice(0, 4),
+  results, doors: (n: string, at: Pt, x: number, y: number) => withGates([{ c: 0, r: 0, n, en: '', ph: '', g: 0, x, y }], at, true).slice(1), search, around, avoid: (b: number) => X.avoid(b),
   hazards: (g: number, b: ArrayBuffer) => { if (hz.has(g)) return; hz.add(g); for (const [k, x, y] of JSON.parse(new TextDecoder().decode(b))) hazard.push({ k: HK[k], x: x / 1e5, y: y / 1e5 }); },
   hazardsNear: (b: number[]) => hazard.filter(h => h.x > b[0] && h.x < b[2] && h.y > b[1] && h.y < b[3]),
   hazardsOn: (l: [number, number][]) => onLine(l, hazard, 14),

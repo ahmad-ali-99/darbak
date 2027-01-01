@@ -4,7 +4,8 @@
 - Iraq populated places 2021, UN OCHA via HDX (CC BY-IGO)"""
 import io, json, re, time, requests, zipfile, urllib.request, collections, pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc, fsspec
 from concurrent.futures import ThreadPoolExecutor
-from common import RAW
+import os
+RAW=os.environ.get("DARBAK_RAW","/home/user/raw") # runs before the country outline exists
 X0,X1,Y0,Y1=38.7,48.8,29.0,37.5; HF="https://huggingface.co/datasets/"
 def part(i):
     u=HF+"contrail-labs/os-places-slim/resolve/main/2025-02-06/places/part-%03d.parquet"%i
