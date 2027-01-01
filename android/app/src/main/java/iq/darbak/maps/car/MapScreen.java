@@ -83,6 +83,7 @@ public final class MapScreen extends Screen implements DefaultLifecycleObserver 
         }
     }
     @SuppressLint("MissingPermission") private Location last() { try { return gps.getLastKnownLocation(LocationManager.GPS_PROVIDER); } catch (Exception e) { return null; } }
+    private int level() { try { return getCarContext().getCarAppApiLevel(); } catch (IllegalStateException e) { return 1; } }
     void searching(SearchScreen s) { search = s; }
     private CarIcon icon(int id) { return new CarIcon.Builder(IconCompat.createWithResource(getCarContext(), id)).build(); }
     private static Distance dist(double m) { return m < 1000 ? Distance.create(Math.max(10, Math.round(m / 10) * 10), Distance.UNIT_METERS) : Distance.create(Math.round(m / 100) / 10.0, Distance.UNIT_KILOMETERS_P1); }
@@ -108,7 +109,7 @@ public final class MapScreen extends Screen implements DefaultLifecycleObserver 
         else strip.addAction(new Action.Builder().setTitle("إنهاء").setOnClickListener(() -> map.call("stop")).build());
         strip.addAction(new Action.Builder().setIcon(icon(R.drawable.car_report)).setOnClickListener(() -> getScreenManager().push(new ReportScreen(getCarContext(), this))).build());
         NavigationTemplate.Builder b = new NavigationTemplate.Builder().setBackgroundColor(CarColor.createCustom(0xFF0B2B36, 0xFF0B2B36));
-        if (getCarContext().getCarAppApiLevel() >= 2) b.setMapActionStrip(new ActionStrip.Builder().addAction(Action.PAN).addAction(new Action.Builder().setIcon(icon(R.drawable.car_locate)).setOnClickListener(() -> map.call("locate")).build()).build());
+        if (level() >= 2) b.setMapActionStrip(new ActionStrip.Builder().addAction(Action.PAN).addAction(new Action.Builder().setIcon(icon(R.drawable.car_locate)).setOnClickListener(() -> map.call("locate")).build()).build());
         else strip.addAction(new Action.Builder().setIcon(icon(R.drawable.car_locate)).setOnClickListener(() -> map.call("locate")).build());
         b.setActionStrip(strip.build());
         if (nav != null) {
