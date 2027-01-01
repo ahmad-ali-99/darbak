@@ -52,6 +52,7 @@ final class CarMap implements SurfaceCallback {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith(ORIGIN + "/"); }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) { if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) android.util.Log.w("Darbak", "car page: " + m.message() + " @" + m.lineNumber()); return true; }
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) { cb.invoke(origin, origin.startsWith(ORIGIN) && MapScreen.canLocate(car), false); }
         });
         web.addJavascriptInterface(new Object() {
@@ -66,6 +67,7 @@ final class CarMap implements SurfaceCallback {
         for (int i = 0; i < args.length; i++) { if (i > 0) b.append(','); b.append(args[i] instanceof String ? JSONObject.quote((String) args[i]) : String.valueOf(args[i])); }
         web.evaluateJavascript(b.append(')').toString(), null);
     }
+    void ask(String js, android.webkit.ValueCallback<String> f) { if (web != null) web.evaluateJavascript(js, f); }
     void sendArea() { if (visible != null && display != null) call("area", visible.left / density, visible.top / density, visible.right / density, visible.bottom / density); }
     @Override public void onVisibleAreaChanged(@NonNull Rect r) { visible = r; sendArea(); }
     @Override public void onScroll(float dx, float dy) { call("pan", dx / density, dy / density); }
