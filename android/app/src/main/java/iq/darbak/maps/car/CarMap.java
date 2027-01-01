@@ -42,6 +42,7 @@ final class CarMap implements SurfaceCallback {
         display = car.getSystemService(DisplayManager.class).createVirtualDisplay("darbak-car", s.getWidth(), s.getHeight(), s.getDpi(), s.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
         show = new Presentation(car, display.getDisplay());
         Context c = show.getContext(); web = new WebView(c);
+        if ((car.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setGeolocationEnabled(true); web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         // the same version as the phone screen: updated files when there are any, else those in the APK
         java.io.File live = iq.darbak.maps.Update.current(car);
