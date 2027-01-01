@@ -82,3 +82,6 @@ body.tabs { --sb: 0px } body.tabs #ui { bottom: var(--tab) } body.tabs .full { b
 button, .btn, .chip, .card, .opt, .kind, .row, .tool { transition: background-color .15s, box-shadow .15s, transform .12s, opacity .15s }
 body[data-s=nav] .credit { top: auto; bottom: 190px }
 .row small:empty { display: none } .door .row b { white-space: normal; line-height: 1.4 }
+.rs { min-width: 30px; height: 30px; padding: 0 6px; border-radius: 15px 15px 15px 15px; background: var(--c); color: #fff; border: 2px solid #fff; font-weight: 700; font-size: 14px; line-height: 1; box-shadow: 0 2px 7px #0006; cursor: pointer } .rs::after { content: ''; position: absolute; left: 50%; top: calc(100% - 3px); width: 9px; height: 9px; background: var(--c); border: solid #fff; border-width: 0 2px 2px 0; transform: translateX(-50%) rotate(45deg); clip-path: polygon(100% 0, 100% 100%, 0 100%) }
+#res { padding-bottom: 0 !important; display: flex; flex-direction: column; height: 46vh; max-height: 46vh; overflow: hidden } #res .list { margin: 8px -6px 0; padding-bottom: 10px } .row .no { font-weight: 700; font-size: 17px } #res .tool { margin-top: -4px }
+.row.all { background: var(--press); margin-bottom: 6px } .row.all > .i { color: var(--mut); width: 20px }

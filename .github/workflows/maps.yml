@@ -17,12 +17,13 @@ jobs:
       - run: |
           sudo mkdir -p /mnt/raw /mnt/out && sudo chown -R "$USER" /mnt/raw /mnt/out
           sudo apt-get -qq install -y libsqlite3-dev zlib1g-dev >/dev/null
-          pip -q install pyarrow shapely numpy scipy pillow pmtiles
+          pip -q install pyarrow shapely numpy scipy pillow pmtiles fsspec aiohttp requests
           git clone -q --depth 1 https://github.com/felt/tippecanoe /tmp/t && make -s -C /tmp/t -j4 && sudo cp /tmp/t/tippecanoe /usr/local/bin/
       - name: Build
         run: |
           REL=$(curl -fsS 'https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&delimiter=/&prefix=release/' | grep -oE 'release/[0-9]{4}-[0-9-]+\.[0-9]+/' | sort | tail -1 | cut -d/ -f2)
           echo "release $REL"; gh release download maps -p osm.tgz -D /tmp 2>/dev/null && tar -xzf /tmp/osm.tgz -C /mnt/raw || echo "::warning::no OpenStreetMap places"
+          gh release download maps -p extra.json -D /mnt/raw 2>/dev/null || { (cd data && python extra.py) && gh release upload maps /mnt/raw/extra.json --clobber; } || echo "::warning::no extra places"
           export DARBAK_REV=".$GITHUB_RUN_NUMBER"; FETCH=1 ./data/build.sh "$REL" /tmp/site-data; tar -C /tmp/site-data -cf /tmp/maps.tar .
       - name: Publish
         run: |

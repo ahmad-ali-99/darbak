@@ -5,13 +5,13 @@ const ready = WebAssembly.instantiateStreaming(fetch(wasmUrl), {}).catch(async (
 const out = (n: number) => new TextDecoder().decode(new Uint8Array(mem.buffer, X.out_ptr(), n).slice());
 
 export interface Hazard { k: string; x: number; y: number; s: number }
-export interface Hit { hrs?: string; in?: string; off?: number; c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string; /** an entrance of the result above it */ door?: boolean }
+export interface Hit { hrs?: string; in?: string; off?: number; c: number; r: number; x: number; y: number; n: string; en: string; ph: string; g: number; d?: number; near?: string; /** an entrance of the result above it */ door?: boolean; sc?: number }
 interface Row extends Hit { k: string; t: string[]; a: number; p: Par; /** own name without filler words */ h: string[] }
 interface Par { show: string; k: string }
 const rows: Row[] = [], have = new Set<number>(); let cats: string[] = [];
 const MAP: Record<string, string> = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ی': 'ي', 'ێ': 'ي', 'ې': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ۆ': 'و', 'ۇ': 'و', 'ة': 'ه', 'ە': 'ه', 'ہ': 'ه', 'ھ': 'ه', 'گ': 'ك', 'ک': 'ك', 'چ': 'ج', 'پ': 'ب', 'ڤ': 'ف', 'ژ': 'ز', 'ڕ': 'ر', 'ڵ': 'ل' };
 export const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640\u0300-\u036f\u200c-\u200f]/g, '').replace(/[أإآٱىیێېئؤۆۇةەہھگکچپڤژڕڵ]/g, c => MAP[c]).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(\p{L})(?=\d)|(\d)(?=\p{L})/gu, '$1$2 ').trim();
-const toks = (s: string) => norm(s).split(' ').filter(Boolean).map(t => t.length > 4 && t.startsWith('ال') ? t.slice(2) : t);
+const toks = (s: string) => norm(s).split(' ').filter(Boolean).map(t => t.length > 5 && (t.startsWith('بال') || t.startsWith('وال')) ? t.slice(3) : t.length > 5 && t.startsWith('لل') ? t.slice(2) : t.length > 4 && t.startsWith('ال') ? t.slice(2) : t);
 const WORDS: Record<string, string> = { food: 'مطعم مطاعم اكل كباب مسكوف restaurant', cafe: 'كافيه كوفي مقهى كهوة قهوة كافي چاي cafe coffee', fuel: 'بانزينخانة بنزينخانة بانزين بنزين وقود بنزينخانه fuel', pharmacy: 'صيدلية صيدليات دوا pharmacy', hospital: 'مستشفى مستشفيات خستخانة hospital', clinic: 'عيادة عيادات دكتور طبيب مختبر clinic', bank: 'مصرف بنك صراف صرافة bank atm', mosque: 'جامع مسجد حسينية جوامع mosque', church: 'كنيسة church', mall: 'مول مولات mall', market: 'سوبرماركت ماركت اسواق بقالة market', shop: 'محل محلات shop', hotel: 'فندق فنادق اوتيل hotel', school: 'مدرسة مدارس school', university: 'جامعة كلية university', park: 'متنزه حديقة پارك park', police: 'شرطة مركز شرطة police', car: 'فيتر ميكانيكي پنچرچي تصليح سيارات كراج غسل mechanic', bakery: 'فرن مخبز صمون حلويات bakery', gov: 'دائرة دوائر حكومي', sport: 'جم نادي قاعة رياضية ملعب gym', airport: 'مطار airport', parking: 'موقف باركنك parking', tourism: 'سياحة اثار متحف', transport: 'گراج نقليات' };
 const catOf = new Map<string, string>(); for (const [c, w] of Object.entries(WORDS)) for (const t of w.split(' ')) { catOf.set(norm(t), c); const q = toks(t)[0]; if (q) catOf.set(q, c); }
 for (const [p, c] of [['محطة وقود', 'fuel'], ['محطات وقود', 'fuel'], ['مركز تجاري', 'mall'], ['موقف سيارات', 'parking'], ['خدمات سيارات', 'car'], ['دائرة حكومية', 'gov'], ['سوق', 'market'], ['متجر', 'shop']]) { catOf.set(norm(p), c); catOf.set(toks(p).join(' '), c); }
@@ -21,10 +21,11 @@ function addRows(g: number, buf: ArrayBuffer) {
   if (have.has(g)) return; have.add(g);
   let par: Par[] = []; const none: Par = { show: '', k: '' };
   for (const l of new TextDecoder().decode(buf).split('\n')) {
-    if (l[0] === '#') { par = l.slice(1).split('\t').map(v => { const [show, k] = v.split('|'); return k === undefined ? none : { show, k: ' ' + [...new Set(toks(k))].join(' ') }; }); continue; }
+    if (l[0] === '#') { par = l.slice(1).split('\t').map(v => { const [show, k] = v.split('|'); if (k === undefined) return none; const w = [...new Set(toks(k))]; for (const t of w) vocab.add(t); return { show, k: ' ' + w.join(' ') }; }); continue; }
     const a = l.split('\t'); if (a.length < 5) continue;
     if (+a[0] === gateCat) { const k = norm(a[5]), h = { c: +a[0], r: 0, x: +a[2] / 1e5, y: +a[3] / 1e5, n: a[4], en: '', ph: '', g }; (gates.get(k) ?? gates.set(k, []).get(k)!).push(h); continue; }
     const ar = toks(a[4]), t = [...ar, ...toks(a[5] ?? '')];
+    for (const w of t) vocab.add(w);
     rows.push({ c: +a[0], r: +a[1], x: +a[2] / 1e5, y: +a[3] / 1e5, n: a[4], en: a[5] ?? '', ph: a[6] ?? '', hrs: a[7] || undefined, g, k: ' ' + t.join(' '), t, a: ar.length, h: +a[0] === areaCat || +a[1] >= 5 && +a[0] !== streetCat ? ar.filter(x => !SOFT.has(x) && !KIND.has(x)) : [], p: par[+a[8]] ?? none });
   }
 }
@@ -35,7 +36,11 @@ function lev1(a: string, b: string) { // within one edit
 }
 type Pt = { x: number; y: number };
 // words people add or leave out freely: never a reason to hide a result
-const SOFT = new Set(['حي', 'منطقه', 'مدينه', 'شارع', 'محله', 'قضاء', 'ناحيه', 'محافظه', 'بغداد', 'العراق', 'عراق', 'في', 'ب', 'مال', 'مجمع', 'طريق', 'تقاطع', 'ساحه', 'قريه', 'street', 'the', 'al']);
+const SOFT = new Set(['حي', 'منطقه', 'مدينه', 'شارع', 'محله', 'قضاء', 'ناحيه', 'محافظه', 'بغداد', 'العراق', 'عراق', 'في', 'ب', 'مال', 'مجمع', 'طريق', 'تقاطع', 'ساحه', 'قريه', 'street', 'the', 'al', 'اريد', 'اروح', 'وين', 'الي', 'على', 'علي', 'من', 'مع', 'يم', 'قرب', 'قريب', 'عند', 'مكان', 'موقع', 'لوكيشن', 'واقع', 'خلف', 'مقابل', 'اقرب', 'هناك', 'هنا', 'احد', 'شي', 'اكو', 'اللي', 'الذي', 'التي', 'مفتوح', 'مفتوحه', 'او', 'لو', 'سمحت', 'هاي', 'هذا', 'مالت', 'بيه', 'ابي', 'خوش', 'زين', 'قريبه', 'قريبين', 'يفتح', 'هسه', 'الان', 'اليوم', 'احسن', 'افضل', 'كل']);
+/** every word that occurs in the data: spelling is checked against this once, not against each of 300,000 places */
+const vocab = new Set<string>(), words = () => vocab;
+/** "بزيونة", "لمطعم": the little word stuck to the front comes off when what is left is a real word */
+const unglue = (t: string) => { const V = words(); if (t.length < 4 || V.has(t) || catOf.has(t) || SOFT.has(t) || !/^[بلوف]/.test(t)) return t; const a = t.slice(1); return V.has(a) || catOf.has(a) || SOFT.has(a) ? a : t; };
 let areaCat = -1, streetCat = -1, gateCat = -1;
 /** entrances of big places, by the place's name: shown under their place, not as results of their own */
 const gates = new Map<string, Hit[]>();
@@ -43,27 +48,36 @@ const KIND = new Set(['متنزه', 'منتزه', 'حديقه', 'جامعه', '�
 const word = (k: string, t: string) => { // 10 whole word, 6 start of a word, 0 no. Numbers only match whole: 14 is not 140
   for (let i = k.indexOf(' ' + t); i >= 0; i = k.indexOf(' ' + t, i + 1)) { const e = k[i + 1 + t.length]; if (e === undefined || e === ' ') return 10; if (!/\d$/.test(t)) return 6; } return 0; };
 function find(q: string, at: Pt, limit: number, radius = Infinity, cat?: number): Hit[] {
-  const T = toks(q); if (!T.length && cat === undefined) return []; const res: [number, Row][] = [], hard = T.filter(t => !SOFT.has(t)).length, street = T.some(t => /^(شارع|زقاق|طريق|جسر|نفق|street|road)$/.test(t));
+  const T = toks(q).map(unglue); if (!T.length && cat === undefined) return []; const res: [number, Row][] = [], reach = radius / 111000, hard = T.filter(t => !SOFT.has(t)).length, KC = T.map(t => { const c = catOf.get(t); return c ? cats.indexOf(c) : -1; }), near1: (Set<string> | null)[] = [], street = T.some(t => /^(شارع|زقاق|طريق|جسر|نفق|street|road)$/.test(t));
   const pass = (level: 0 | 1 | 2) => { for (const r of rows) { // 0 exact words, 1 one spelling mistake each, 2 one word may be missing
-    if (cat !== undefined && r.c !== cat) continue;
+    if (cat !== undefined && r.c !== cat || Math.abs(r.y - at.y) > reach) continue;
     let s = 0, own = 0, miss = 0;
-    for (const t of T) {
+    for (let i = 0; i < T.length; i++) { const t = T[i];
       const w = word(r.k, t), soft = SOFT.has(t); if (w) { s += w; if (!soft || !hard) own++; continue; }
+      if (KC[i] >= 0 && KC[i] === r.c) { s += 7; own++; continue; }
       if (r.p.k && word(r.p.k, t)) { s += soft ? 4 : 5; continue; }
       if (t.length > 2 && !/^\d+$/.test(t) && r.k.includes(t)) { s += 2; own++; continue; }
       if (soft && hard) { s -= 1; continue; }
-      if (level && t.length > 3 && !/^\d+$/.test(t) && r.t.some(x => lev1(t, x) || (x.length > t.length && lev1(t, x.slice(0, t.length))))) { s += 2; own++; continue; }
+      if (level && near1[i] && r.t.some(x => near1[i]!.has(x))) { s += 2; own++; continue; }
       if (level < 2 || ++miss > 1) { miss = 9; break; } s -= 4;
     }
-    if (miss > 1 || (T.length && !own) || (level === 2 && own < 1)) continue; const d = dist(at.x, at.y, r.x, r.y); if (d > radius) continue;
+    if (miss > 1 || (T.length && !own)) continue; const d = dist(at.x, at.y, r.x, r.y); if (d > radius) continue;
     // the whole name of a town or district was typed: that is what people mean, near or far
     const big = r.c !== areaCat && r.r >= 5, place = !street && (r.c === areaCat || big) && T.length > 0 && !miss && own > 0 && r.h.length > 0 && r.h.every(x => T.includes(x));
     if (T.length) s = s / T.length * 1.6 - Math.min(6, Math.max(0, Math.min(r.a, r.t.length - r.a || 99) - own) * .9) + r.r * 1.1 - Math.log2(1 + d / 1500) * (place ? .55 : 1.5) + (place ? big ? 6.5 : 6 : street && r.c === streetCat ? 7 : 0); else s = -d;
     res.push([s, r]);
   } };
-  pass(0); if (!res.length && T.length) pass(1); if (!res.length && T.length > 1) pass(2);
+  /** a whole sentence: weigh each word by how rare it is, and read "restaurant", "pharmacy"... as what is wanted */
+  const sentence = () => {
+    const W = [...new Set(T.filter(t => !SOFT.has(t) && t.length > 1))], kinds = W.map(t => catOf.get(t)).map(c => c ? cats.indexOf(c) : -1), df = W.map(() => 1), seen: [Row, number][] = [];
+    for (const r of rows) { if (cat !== undefined && r.c !== cat || Math.abs(r.y - at.y) > reach) continue; let m = 0; for (let i = 0; i < W.length; i++) if (kinds[i] === r.c || word(r.k, W[i]) === 10) { m |= 1 << i; df[i]++; } else if (r.p.k && word(r.p.k, W[i]) === 10) m |= 1 << i; if (m) seen.push([r, m]); }
+    const wt = W.map((_, i) => Math.log(rows.length / df[i])), want = kinds.find(k => k >= 0 && k !== areaCat && k !== streetCat);
+    for (const [r, m] of seen) { let s = 0; for (let i = 0; i < W.length; i++) if (m >> i & 1) s += kinds[i] === r.c ? 5 : wt[i]; if (want !== undefined && r.c !== want) s -= 4; if (s <= 0) continue; const d = dist(at.x, at.y, r.x, r.y); if (d <= radius) res.push([s + r.r * .4 - Math.log2(1 + d / 1500) * 1.3, r]); }
+  };
+  pass(0);
+  if (!res.length && T.length) { T.forEach((t, i) => { near1[i] = null; if (t.length < 4 || /^\d+$/.test(t) || SOFT.has(t)) return; const old = typo.get(t); if (old && old[0] === vocab.size) { near1[i] = old[1]; return; } const g = new Set<string>(); if (typo.size > 200) typo.clear(); typo.set(t, [vocab.size, g]); for (const x of words()) if (Math.abs(x.length - t.length) < 2 ? lev1(t, x) : x.length > t.length && lev1(t, x.slice(0, t.length))) g.add(x); near1[i] = g; }); pass(1); } if (!res.length && T.length > 1 && hard < 4) pass(2); if (!res.length && hard > 1) sentence();
   res.sort((a, b) => b[0] - a[0]); const o: Hit[] = [];
-  for (const [, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; const also = aka(r, T); o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: also ? `${also} (${r.n})` : r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, in: r.p.show && r.p.show !== r.n ? r.p.show : undefined, d: dist(at.x, at.y, r.x, r.y) }); if (o.length >= limit) break; }
+  for (const [sc, r] of res) { if (o.some(h => h.n === r.n && dist(h.x, h.y, r.x, r.y) < 700)) continue; const also = aka(r, T); o.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: also ? `${also} (${r.n})` : r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, in: r.p.show && r.p.show !== r.n ? r.p.show : undefined, d: dist(at.x, at.y, r.x, r.y), sc }); if (o.length >= limit) break; }
   return o;
 }
 /** the name that was typed, when a street or place is better known by another one: "شارع 42" for شارع محمد مهدي كبة */
@@ -88,15 +102,25 @@ function search(q: string, at: Pt): Hit[] {
   const cat = (s: string) => { const c = catOf.get(norm(s)) ?? catOf.get(toks(s).join(' ')); const i = c ? cats.indexOf(c) : -1; return i < 0 ? undefined : i; };
   const m = NEAR.exec(q);
   if (m) {
-    const marks = find(m[3], at, 3), rad = /مقابل|أمام|امام|قبالة|كبال|گبال|بصف|جنب|بجانب|ورا|خلف/.test(m[2]) ? 500 : 1500, what = m[1].trim(); if (!what) return marks;
+    const mk = cat(m[3].trim()), marks = mk !== undefined ? find('', at, 6, 60000, mk) : find(m[3], at, 3).slice(0, 3), rad = /مقابل|أمام|امام|قبالة|كبال|گبال|بصف|جنب|بجانب|ورا|خلف/.test(m[2]) ? 500 : 1500, what = m[1].trim(); if (!what) return marks;
     const o: Hit[] = []; for (const k of marks) { const c = cat(what); for (const h of c !== undefined ? find('', k, 6, rad, c) : find(what, k, 6, rad)) if (!o.some(z => z.n === h.n && z.x === h.x)) o.push({ ...h, near: k.n, d: dist(at.x, at.y, h.x, h.y) }); }
-    return (o.length ? o : marks).slice(0, 20);
+    if (!o.length && what) { const all = find(q, at, 20); if (all.length) return all; }
+    return (o.length ? o : marks).slice(0, many || 20);
   }
   const bare = norm(q).replace(GATE, ' ').trim(), ask = bare !== norm(q) && bare.length > 1;
   if (ask) { const l = withGates(find(bare, at, 12), at, true); if (l[1]?.door && norm(l[0].n) !== '') return l.slice(0, 25); }
-  const c = cat(q), byName = withGates(find(q, at, 20), at, false);
-  return c !== undefined ? [...find('', at, f ? 20 : 12, 60000, c), ...byName.filter(h => h.c !== c)].slice(0, 25) : byName;
+  const c = cat(q), byName = withGates(find(q, at, many || 20), at, false);
+  return c !== undefined ? [...find('', at, many || (f ? 20 : 12), 60000, c), ...(many && f ? [] : byName.filter(h => h.c !== c))].slice(0, many || 25) : byName;
 }
+/** everything that answers the sentence, nearest first. What was named outright stays on top, with its entrances */
+function results(q: string, at: Pt): Hit[] {
+  many = 60; let l: Hit[]; try { l = search(q, at); } finally { many = 0; } if (l.length < 2) return l;
+  const lead: Hit[] = []; while (l.length && (l[0].door || !lead.length && (l[1]?.door || (l[0].sc ?? 0) - (l[1]?.sc ?? 0) > 1.5))) lead.push(l.shift()!);
+  const top = Math.max(...l.map(h => h.sc ?? -Infinity)), fits = l.filter(h => h.sc === undefined || h.sc < -50 || h.sc > top - 5), rest = l.filter(h => !fits.includes(h)), far = Math.min(...l.map(h => h.d!)) > 50000, near = (a: Hit, b: Hit) => far ? 0 : a.d! - b.d!; // in another city "nearest" means nothing: best match first
+  return [...lead, ...fits.sort(near), ...rest.sort(near)].slice(0, 60);
+}
+let many = 0;
+const typo = new Map<string, [number, Set<string>]>();
 /** describe a point the way people do: nearest landmark + area */
 function around(at: Pt) {
   let a: Row | undefined, ad = 6000, l: Row | undefined, ls = -Infinity, town: Row | undefined, td = 40000; const area = cats.indexOf('area'), street = cats.indexOf('street');
@@ -125,7 +149,7 @@ const HK = ['camera', 'bump']; const hazard: { k: string; x: number; y: number }
 const api: Record<string, (...a: any[]) => any> = {
   cats: (c: string[]) => { cats = c; areaCat = c.indexOf('area'); streetCat = c.indexOf('street'); gateCat = c.indexOf('gate'); },
   graph: (i: number, b: ArrayBuffer) => { const p = X.alloc(b.byteLength); new Uint8Array(mem.buffer, p, b.byteLength).set(new Uint8Array(b)); if (X.load(i, p, b.byteLength)) throw new Error('graph'); },
-  rows: addRows, doors: (n: string, at: Pt, x: number, y: number) => withGates([{ c: 0, r: 0, n, en: '', ph: '', g: 0, x, y }], at, true).slice(1), search, around, avoid: (b: number) => X.avoid(b),
+  rows: addRows, results, doors: (n: string, at: Pt, x: number, y: number) => withGates([{ c: 0, r: 0, n, en: '', ph: '', g: 0, x, y }], at, true).slice(1), search, around, avoid: (b: number) => X.avoid(b),
   hazards: (g: number, b: ArrayBuffer) => { if (hz.has(g)) return; hz.add(g); for (const [k, x, y] of JSON.parse(new TextDecoder().decode(b))) hazard.push({ k: HK[k], x: x / 1e5, y: y / 1e5 }); },
   hazardsNear: (b: number[]) => hazard.filter(h => h.x > b[0] && h.x < b[2] && h.y > b[1] && h.y < b[3]),
   hazardsOn: (l: [number, number][]) => onLine(l, hazard, 14),

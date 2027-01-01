@@ -30,7 +30,7 @@ for r in rows:
     conf=r["confidence"] or 0
     # low-confidence rows without any category are mostly personal pages, not places
     known=any(p.search(nm) for _,p in NAMEHINT) or re.search(r"^(كراج|سوق|أسواق|اسواق|مجمع|عمارة|دائرة|مديرية|معهد|معرض|قاعة|نادي|ملعب|محطة|مركز|عيادة|مختبر)\b",nm) # says what it is: worth keeping even when the source is unsure
-    if conf<(.12 if known else .3) or (c=="other" and conf<.6) or len(nm)<2 or len(nm)>90: continue
+    if conf<(.08 if known else .15) or (c=="other" and conf<.6) or len(nm)<2 or len(nm)>90: continue
     x,y=shapely.get_coordinates(shapely.from_wkb(r["geometry"]))[0]; k=(nm,round(x,3),round(y,3))
     if k in seen: continue
     seen.add(k); alt=cm.get("en") or (n["primary"] if n["primary"]!=nm else ""); ph=(r["phones"] or [""])[0]
@@ -90,6 +90,18 @@ for p in sorted(O,key=lambda p:-p[5]-(.02 if re.search("[؀-ۿ]",p[0]) else 0))+
     q=dup(p,120 if p[2] in("mosque","hospital","school") else 50)
     if q: q[6]=q[6] or p[6]; q[7]=q[7] or p[7]; q[1]=q[1] or p[1]; continue
     near[round(p[3]/.003),round(p[4]/.003)].append(p); allp.append(p)
+# ---- Foursquare, GeoNames: only what nobody above already has
+EX=json.load(open(RAW+"/extra.json")) if os.path.exists(RAW+"/extra.json") else dict(p=[],n=[]); TOP=[("Dining","food"),("Retail","shop"),("Health","clinic"),("Business","office"),("Landmarks","tourism"),("Travel","transport"),("Sports","sport"),("Arts","entertainment"),("Community","gov")]; ex0=len(allp)
+for q in EX["p"]:
+    nm,k,x,y,yr=q[:5]; c=k[1:] if k[:1]=="=" else None
+    if not c:
+        t=k.split(" > ")[-1].lower().replace(" ","_").replace("é","e"); c=next((c for c,p in RULES if t and p.search(t)),None) or next((c for a,c in TOP if k.startswith(a)),None)
+        c=next((h for h,p in NAMEHINT if p.search(nm)),c)
+    if not c or len(nm)>90 or SECURITY.search(nm) or re.search(r"سيطر[ةه]|check ?point|شرط[ةه]",nm,re.I): continue
+    p=[nm,q[5] if len(q)>5 else "",c,x,y,.45 if yr>=2021 or k[:1]=="=" else .25,"",""]; n=norm(nm); a,b=round(x/.003),round(y/.003)
+    if dup(p,120 if c in("mosque","hospital","school") else 50) or any(norm(v[0])==n or n and n in norm(v[1]) for i in(-1,0,1) for j in(-1,0,1) for v in near[a+i,b+j]): continue
+    near[a,b].append(p); allp.append(p)
+print("added from Foursquare and GeoNames",len(allp)-ex0)
 P=allp; after=collections.Counter(p[2] for p in P); print("sources: osm/outlines",len(O)); print("places by kind (before -> after):",{c:(before[c],after[c]) for c in ("fuel","mosque","pharmacy","hospital","bank","school","market","parking","food","police")})
 # ---- entrances of the big places: nobody has named most of them, but the ground is mapped. An entrance is a mapped gate on the
 # edge, or a road crossing it. It is named by its side and the street outside, never by an invented name
@@ -169,6 +181,15 @@ for x,y,kind,val,nm,alts in loadj("osm_names.json"):
         if val not in("grass","forest","basin","reservoir","tree","tree_row"): addA(nm,alt,"microhood",x,y)
     elif kind in("building","man_made","railway"): addA(nm,alt,"building",x,y)
     elif kind=="junction": addA(nm,alt,"microhood",x,y)
+a0=len(A)
+for nm,alt,sub,x,y in EX["n"]:
+    if not shapely.intersects_xy(IRAQ,x,y): continue
+    k=next((q for v in [nm,*alt.split("; ")][:6] if v for q in seenA.get(norm(pretty(v)),()) if np.hypot((q[3]-x)*cosl,q[4]-y)*111195<2500),None)
+    if k is None:
+        n1=len(A); addA(nm,alt,sub,x,y)
+        if len(A)>n1: A[-1][6]="gn" # findable, not drawn: these points can be a few hundred metres off
+    elif alt and re.search("[؀-ۿ]",nm) and nm!=k[0] and nm not in k[1]: k[1]=(k[1]+"; "+nm).strip("; ")
+print("areas added from GeoNames and OCHA",len(A)-a0)
 def named(f,cls,sub):
     t=pq.read_table(f"{RAW}/{f}.parquet",columns=["class","subtype","names","geometry"]); k=[i for i,(n,c) in enumerate(zip(t["names"].to_pylist(),t["class"].to_pylist())) if n and n["primary"] and (cls is None or c in cls) and c!="military"]; t=t.take(k); g=shapely.point_on_surface(shapely.make_valid(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False)))); ok=shapely.intersects(IRAQ,g); xy=shapely.get_coordinates(g)
     for i,n in enumerate(t["names"].to_pylist()):
@@ -190,9 +211,15 @@ sreg=region_of(np.array([a[2] for a in ST]),np.array([a[3] for a in ST])); print
 # ---- which district is each thing in: shown under the name and searchable ("pharmacy karrada", "sector 14 sadr city")
 da=pq.read_table(RAW+"/division_area.parquet",filters=[("country","=","IQ")]).select(["subtype","class","names","geometry"]).to_pylist(); da=[q for q in da if q["subtype"] in("county","localadmin","locality","macrohood","neighborhood","microhood") and q["names"]]
 dg=shapely.make_valid(shapely.from_wkb([q["geometry"] for q in da])); tree=shapely.STRtree(dg); LV=dict(county=0,localadmin=1,locality=2,macrohood=3,neighborhood=4,microhood=5)
-AKA=[(re.compile("الصدر"),"مدينة الصدر الثورة المدينة"),(re.compile("الكاظمي"),"الكاظمية"),(re.compile("الاعظمي|الأعظمي"),"الاعظمية"),(re.compile("الموصل"),"الموصل نينوى"),(re.compile("السيدية"),"السيدية")]
+AKA=[(re.compile("الصدر"),"مدينة الصدر الثورة المدينة"),(re.compile("الكاظمي"),"الكاظمية"),(re.compile("الاعظمي|الأعظمي"),"الاعظمية"),(re.compile("الموصل"),"الموصل نينوى"),(re.compile("السيدية"),"السيدية"),(re.compile("العراصات"),"العرصات عرصات الهندية")]
 PAR=[""]; pid={"":0}
 CAP={"IQ-BG":"بغداد","IQ-BA":"البصرة","IQ-NI":"نينوى الموصل","IQ-AR":"اربيل هولير","IQ-SU":"السليمانية","IQ-DA":"دهوك","IQ-KI":"كركوك","IQ-AN":"الانبار الرمادي","IQ-SD":"صلاح الدين تكريت","IQ-DI":"ديالى بعقوبة","IQ-BB":"بابل الحلة","IQ-KA":"كربلاء","IQ-NA":"النجف","IQ-QA":"القادسية الديوانية","IQ-WA":"واسط الكوت","IQ-DQ":"ذي قار الناصرية","IQ-MA":"ميسان العمارة","IQ-MU":"المثنى السماوة","IQ-HA":"حلبجة"}
+# a district answers to every name people have for it: things in الكندي are found under الحارثية too
+akaD=[""]*len(da); ai=collections.defaultdict(list)
+for a in A: ai[norm(a[0])].append(a)
+for j,q in enumerate(da):
+    if q["subtype"] in("county","localadmin"): continue
+    n=pretty(dict(q["names"]["common"] or []).get("ar") or q["names"]["primary"]); v=[x.strip() for a in ai.get(norm(n),()) if a[1] and shapely.intersects_xy(dg[j],a[3],a[4]) for x in re.split("[;,،]",a[1])]; akaD[j]=" ".join(dict.fromkeys(x for x in v if re.search("[؀-ۿ]",x) and len(x)<30))
 def parents(xs,ys):
     rg=region_of(xs,ys)
     a,b=tree.query(shapely.points(xs,ys),predicate="within"); by=collections.defaultdict(list)
@@ -200,7 +227,7 @@ def parents(xs,ys):
     o=np.zeros(len(xs),np.int32)
     for i in range(len(xs)):
         js=by.get(i,[]); js.sort(key=lambda j:LV[da[j]["subtype"]]); ns=[pretty(dict(da[j]["names"]["common"] or []).get("ar") or da[j]["names"]["primary"]) for j in js]; good=[n for n in ns if not n.startswith("محلة")] or ns
-        big=next((n for j,n in zip(js,ns) if da[j]["subtype"]=="macrohood" and not n.startswith("محلة")),None); show=big or next((n for n in reversed(good) if not re.match("قضاء|ناحية",n)),good[-1] if good else ""); k=" ".join(dict.fromkeys(ns)); k+=" "+" ".join(v for p,v in AKA if p.search(k))+" "+CAP[REGIONS[rg[i]]]; key=show+"|"+k
+        big=next((n for j,n in zip(js,ns) if da[j]["subtype"]=="macrohood" and not n.startswith("محلة")),None); show=big or next((n for n in reversed(good) if not re.match("قضاء|ناحية",n)),good[-1] if good else ""); k=" ".join(dict.fromkeys(ns)); k+=" "+" ".join(v for v in dict.fromkeys(akaD[j] for j in js) if v)+" "+" ".join(v for p,v in AKA if p.search(k))+" "+CAP[REGIONS[rg[i]]]; key=show+"|"+k
         if key not in pid: pid[key]=len(PAR); PAR.append(key)
         o[i]=pid[key]
     return o
@@ -208,11 +235,11 @@ apar=parents(ax,ay); spar=parents(np.array([a[2] for a in ST]),np.array([a[3] fo
 cl=lambda t:re.sub(r"[\t\n\r]+"," ",t or "").strip()
 tot=0
 # the size of the ground says how well known a place is
-rank=lambda p:0 if p[2]=="gate" else imp.get(p[2],1)+(1 if p[5]>.8 else 0)+(0 if len(p)<9 else 3 if p[8]>4e5 else 2 if p[8]>1e5 else 1 if p[8]>3e4 else 0)
+rank=lambda p:0 if p[2]=="gate" or p[5]<.3 else imp.get(p[2],1)+(1 if p[5]>.8 else 0)+(0 if len(p)<9 else 3 if p[8]>4e5 else 2 if p[8]>1e5 else 1 if p[8]>3e4 else 0)
 for ri,rc in enumerate(REGIONS[1:],1):
     L=[]
     for k in np.flatnonzero(areg==ri):
-        a=A[k]; L.append(({"city":9,"town":7,"village":5,"hamlet":4}.get(a[6],RANK[a[2]]+3),"area",a[0],a[1],a[3],a[4],"","",apar[k]))
+        a=A[k]; L.append(({"city":9,"town":7,"village":5,"hamlet":4,"gn":2}.get(a[6],RANK[a[2]]+3),"area",a[0],a[1],a[3],a[4],"","",apar[k]))
     for k in np.flatnonzero(sreg==ri):
         a=ST[k]; L.append((a[4],"street",a[0],a[1],a[2],a[3],"","",spar[k]))
     for k in np.flatnonzero(preg==ri):
@@ -233,10 +260,11 @@ def feat(x,y,p,mz): return json.dumps({"type":"Feature","tippecanoe":{"minzoom":
 with open(OUT+"/gj/poi.json","w") as f:
     for p in P:
         if p[2]=="gate": f.write(feat(p[3],p[4],{"n":p[0].split(": ",1)[1],"c":"gate","r":0},16)+"\n"); continue
+        if p[5]<.3: continue # findable, but too unsure to draw on the map
         i=rank(p); f.write(feat(p[3],p[4],{"n":p[0],"c":p[2],"r":i},12 if i>=5 else 13 if i>=4 else 14)+"\n")
 with open(OUT+"/gj/label.json","w") as f:
     for a in A:
         kind={"region":"region","county":"county","locality":"city" if a[6]=="city" else "town" if a[6]=="town" else "village"}.get(a[2],"hood")
-        if a[2]=="localadmin": continue
+        if a[2]=="localadmin" or a[6]=="gn": continue
         mz={"region":4,"city":4,"county":7,"town":7,"village":10,"hood":13 if a[2]=="microhood" else 11}[kind]
         f.write(feat(a[3],a[4],{"n":a[0],"k":kind,"p":a[5]},mz)+"\n")

@@ -37,7 +37,7 @@ function toast(t: string, act?: [string, () => void], ms = 4200) {
   if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { e.remove(); act[1](); }; e.append(b); } e.style.bottom = ($('.sheet.full', ui) ? 0 : dockH) + (document.body.classList.contains('tabs') ? $('#tabs').offsetHeight : 0) + 14 + 'px'; document.body.append(e); setTimeout(() => e.remove(), ms);
 }
 /** render a panel; data-a attributes are the actions */
-let drawn = '', dockH = 0, leave: (() => void) | null = null, tabAt: Tab = 'map'; type Tab = 'map' | 'crew' | 'rep' | 'set' | 'me';
+let pins: Marker[] = [], drawn = '', dockH = 0, leave: (() => void) | null = null, tabAt: Tab = 'map'; type Tab = 'map' | 'crew' | 'rep' | 'set' | 'me';
 const still = matchMedia('(prefers-reduced-motion: reduce)'), EASE = 'cubic-bezier(.3,.7,.2,1)';
 /** What is under the thumb never moves: one bar of tabs, and one surface above it that reshapes. Only what changed is animated, and nothing appears twice. */
 function panel(markup: string, acts: Record<string, (el: HTMLElement) => void>, s: Screen) {
@@ -45,6 +45,7 @@ function panel(markup: string, acts: Record<string, (el: HTMLElement) => void>, 
   const key = s + (/<h2[^>]*>([^<]*)/.exec(markup)?.[1] ?? '') + full, same = key === drawn, deep = markup.includes('hd pg sub'), wasDeep = !!was && !!$('.pg.sub', was); drawn = key; screen = s; document.body.dataset.s = s; const out = acts.x ?? acts.back; leave = out ? () => out(ui) : null;
   tabs(track || s === 'routes' || s === 'nav' || markup.includes('id="q"') || full && !markup.includes('list page') ? '' : s === 'home' || s === 'place' ? 'map' : markup.includes('class="grid"') ? 'rep' : full ? tabAt : 'map');
   if (wasFull && !full && !still.matches) { was!.remove(); was!.classList.add('ghost'); document.body.append(was!); if (list) list.scrollTop = y0; was!.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(14px)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).onfinish = () => was!.remove(); }
+  if (!markup.includes('id="res"')) { pins.forEach(m => m.remove()); pins = []; }
   ui.innerHTML = markup; dockH = $('.dock', ui)?.offsetHeight ?? 0; const now = $('.sheet', ui);
   if (now && !same && !still.matches) {
     const inner = [...now.children] as HTMLElement[], from = (o: Keyframe, ms = 220) => inner.forEach(e => e.animate([o, {}], { duration: ms, easing: EASE }));
@@ -101,7 +102,7 @@ function home() {
   sel = null; stops = []; stopMarks(); selMark?.remove(); routes = []; drawRoutes(); const s = [S.home && ['home', 'المنزل'], S.work && ['work', 'العمل'], S.parked && ['parked', 'سيارتي']].filter(Boolean) as string[][];
   tabAt = 'map'; panel(`<div class="dock"><div class="sheet home"><div class="go1"><button class="bar" data-a="find">${icon('search')}<span><b>إلى أين؟</b><small class="live"></small></span></button><button class="sq ${follow ? 'on' : ''}" data-a="locate" aria-label="موقعي" aria-pressed="${follow}">${icon(follow ? 'follow' : 'locate')}</button></div>
   <div class="chips">${s.map(([k, n]) => `<button class="chip" data-a="spot" data-k="${k}">${icon(k === 'parked' ? 'car' : k)}${n}</button>`).join('')}${QUICK.map(c => `<button class="chip" style="--c:${CATC[c] ?? ''}" data-a="cat" data-k="${c}">${icon(c)}${CAT[c]}</button>`).join('')}</div></div></div>`,
-  { find: () => find(''), cat: b => find('أقرب ' + CAT[b.dataset.k!]), spot: b => pick((S as any)[b.dataset.k!]), locate }, 'home');
+  { find: () => find(''), cat: b => found('أقرب ' + CAT[b.dataset.k!]), spot: b => pick((S as any)[b.dataset.k!]), locate }, 'home');
 }
 function liveTag() {
   const e = $('.live', ui); if (!e) return; const s = live.state(); e.classList.toggle('on', s === 'on');
@@ -119,27 +120,40 @@ function listen(done: (t: string) => void) { const q = new Rec(); q.lang = 'ar-I
 function find(q: string, then: (s: Spot) => void = pick, hint = 'مكان، شارع، أو «صيدلية قرب جامع»') {
   const back = () => track ? tripPlan() : then === pick ? home() : routes.length ? showRoutes(false) : home();
   panel(`<div class="sheet full"><label class="bar">${icon('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="بحث" placeholder="${hint}">${mic ? `<button data-a="mic" aria-label="بحث بالصوت">${icon('mic')}</button>` : ''}<button data-a="back" aria-label="رجوع">${icon('x')}</button></label><div class="list" aria-live="polite"></div></div>`,
-    { back, mic: () => listen(t => { i.value = t; run(); }), hit: b => { const r = hits[+b.dataset.i!]; then({ n: r.door ? `${r.in}، ${r.n}` : r.n, x: r.x, y: r.y, c: cats[r.c], ph: r.ph, hrs: r.hrs }); }, old: b => then([...S.saved, ...S.recent][+b.dataset.i!]) }, 'over');
+    { back, mic: () => listen(t => { i.value = t; submit(); }), hit: b => { const r = hits[+b.dataset.i!]; then({ n: r.door ? `${r.in}، ${r.n}` : r.n, x: r.x, y: r.y, c: cats[r.c], ph: r.ph, hrs: r.hrs }); }, old: b => then([...S.saved, ...S.recent][+b.dataset.i!]), all: () => submit() }, 'over');
   const i = $('#q') as HTMLInputElement, l = $('.list', ui); i.value = q; i.focus();
+  const submit = () => { if (i.value.trim()) { i.blur(); found(i.value.trim(), then, hint); } }; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
   const run = async () => {
     const n = ++ask, v = i.value.trim(), at = me ?? { x: map.getCenter().lng, y: map.getCenter().lat };
     if (!v) { const o = [...S.saved, ...S.recent]; l.innerHTML = o.length ? o.map((s, k) => row({ ic: k < S.saved.length ? 'star' : 'clock', t: s.n, s: s.sub || (s.c ? CAT[s.c] : ''), a: 'old', i: k, c: '#5f7080' })).join('') : '<p style="padding:16px 6px">اكتب اسم مكان، أو جرّب: «مقهى قرب المنصور»</p>'; return; }
     hits = await call('search', v, { x: at.x, y: at.y }); if (n !== ask || !l.isConnected) return;
-    l.innerHTML = hits.map((r, k) => { const c = cats[r.c]; return (r.door ? '<div class="door">' : '') + row({ ic: c, c: CATC[c], t: r.n, s: r.door ? '' : [CAT[c], r.near ? 'قرب ' + r.near : '', r.in ?? '', index.regions.find(g => g.i === r.g)?.ar].filter((v, i, l) => l.indexOf(v) === i).filter(Boolean).join(' · '), d: kmt(r.d!), a: 'hit', i: k }) + (r.door ? '</div>' : ''); }).join('') || `<p style="padding:16px 6px">لم نجد «${h(v)}». جرّب اسم المنطقة أو أقرب معلم، أو اضغط مطولاً على الخريطة لتحديد المكان.</p>`;
+    l.innerHTML = (hits.length ? `<button class="row all" data-a="all"><span class="b">${icon('tmap')}</span><span class="m"><b>عرض كل النتائج على الخريطة</b><small>الأقرب إليك أولًا</small></span>${icon('back')}</button>` : '') + hits.map((r, k) => { const c = cats[r.c]; return (r.door ? '<div class="door">' : '') + row({ ic: c, c: CATC[c], t: r.n, s: r.door ? '' : [CAT[c], r.near ? 'قرب ' + r.near : '', r.in ?? '', index.regions.find(g => g.i === r.g)?.ar].filter((v, i, l) => l.indexOf(v) === i).filter(Boolean).join(' · '), d: kmt(r.d!), a: 'hit', i: k }) + (r.door ? '</div>' : ''); }).join('') || `<p style="padding:16px 6px">لم نجد «${h(v)}». جرّب اسم المنطقة أو أقرب معلم، أو اضغط مطولاً على الخريطة لتحديد المكان.</p>`;
   };
   let t = 0; i.oninput = () => { clearTimeout(t); t = window.setTimeout(run, 90); }; run(); loading.then(run);
 }
 let loading: Promise<void> = Promise.resolve();
+/** the answers page: what was asked for, nearest first, as a list and as numbered pins on the map above it */
+async function found(q: string, then?: (s: Spot) => void, hint?: string, keep?: Hit[]) {
+  const choose = then ?? pick, close = () => track ? tripPlan() : choose === pick ? home() : routes.length ? showRoutes(false) : home(), at = me ?? { x: map.getCenter().lng, y: map.getCenter().lat };
+  const draw = (l: Hit[] | null) => panel(`<div class="dock"><div class="sheet" id="res"><div class="hd"><button class="to" data-a="edit"><h2>${h(q)}</h2><p class="one">${!l ? 'جارٍ البحث' : l.length ? `${l.length === 1 ? 'نتيجة واحدة' : l.length === 2 ? 'نتيجتان' : l.length < 11 ? l.length + ' نتائج' : l.length + ' نتيجة'}، الأقرب أولًا` : 'لا توجد نتائج'}</p></button><button class="tool" data-a="edit">${icon('edit')}تعديل</button><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
+    <div class="list">${(l ?? []).map((r, k) => { const c = cats[r.c]; return `<button class="row" data-a="hit" data-i="${k}"><span class="b no" style="--c:${CATC[c] ?? '#0a7f8c'}">${k + 1}</span><span class="m"><b>${h(r.door ? `${r.in}، ${r.n}` : r.n)}</b><small>${h([CAT[c], r.near ? 'قرب ' + r.near : '', r.door ? '' : r.in ?? '', index.regions.find(g => g.i === r.g)?.ar].filter((v, i, a) => v && a.indexOf(v) === i).join(' · '))}</small></span><span class="d">${kmt(r.d!)}</span></button>`; }).join('') || (l ? `<p style="padding:10px 0 16px">لم نجد «${h(q)}». جرّب اسم المنطقة أو أقرب معلم، أو اضغط مطولًا على الخريطة لتحديد المكان.</p>` : '')}</div></div></div>`,
+    { x: close, edit: () => find(q, choose, hint), hit: b => open(+b.dataset.i!) }, 'over');
+  const open = (k: number) => { const r = l[k], s: Spot = { n: r.door ? `${r.in}، ${r.n}` : r.n, x: r.x, y: r.y, c: cats[r.c], ph: r.ph, hrs: r.hrs }; if (choose === pick) pick(s, () => found(q, then, hint, l)); else choose(s); };
+  let l: Hit[] = keep ?? []; selMark?.remove(); sel = track ? sel : null; draw(keep ?? null); const mine = $('#res', ui); if (!keep) { await loading; l = await call('results', q, { x: at.x, y: at.y }); if (!mine.isConnected) return; draw(l); }
+  pins.forEach(m => m.remove()); pins = l.slice(0, 30).map((r, k) => { const e = document.createElement('button'); e.className = 'rs'; e.style.setProperty('--c', CATC[cats[r.c]] ?? '#0a7f8c'); e.textContent = String(k + 1); e.setAttribute('aria-label', r.n); e.onclick = ev => { ev.stopPropagation(); open(k); }; e.style.zIndex = String(40 - k); return new Marker({ element: e, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([r.x, r.y]).addTo(map); });
+  if (!l.length || track) return; follow = false; const near = l.filter(r => r.d! < Math.max(3000, l[0].d! * 2.2)).slice(0, 10), P = [...(near.length ? near : l.slice(0, 1))], X = P.map(p => p.x), Y = P.map(p => p.y); if (me && l[0].d! < 60000) { X.push(me.x); Y.push(me.y); }
+  requestAnimationFrame(() => map.fitBounds([[Math.min(...X), Math.min(...Y)], [Math.max(...X), Math.max(...Y)]], { padding: { top: 60, left: 40, right: 40, bottom: 24 }, maxZoom: 16, pitch: 0, bearing: 0, duration: 1100, easing: SOFT }));
+}
 
 // ---------- place ----------
 let sel: Spot | null = null, selMark: Marker | null = null;
 function flag(s: Spot) { selMark?.remove(); const e = document.createElement('div'); e.className = 'dest'; e.innerHTML = icon('pin'); selMark = new Marker({ element: e, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([s.x, s.y]).addTo(map); }
-async function pick(s: Spot) {
+async function pick(s: Spot, from?: () => void) {
   sel = s; follow = false; flag(s); fly({ center: [s.x, s.y], zoom: Math.max(map.getZoom(), 15.5), pitch: S.three ? 45 : 0 });
   let more = false, doors: Hit[] = []; const draw = () => { const k = S.saved.some(q => same(q, s)); panel(`<div class="dock"><div class="sheet slim"><div class="hd"><div><h2>${h(s.n)}</h2><p class="one">${h([s.c && CAT[s.c], s.sub, s.hrs && hours(s.hrs), me && kmt(Math.hypot((s.x - me.x) * .84, s.y - me.y) * 111195) + ' منك'].filter(Boolean).join(' · '))}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>
     <div class="tools"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button><button class="tool ${k ? 'on' : ''}" data-a="save" aria-pressed="${k}">${icon('star')}${k ? 'محفوظ' : 'حفظ'}</button><button class="tool" data-a="share">${icon('share')}مشاركة</button><button class="tool" data-a="more" aria-expanded="${more}">${icon('plus')}المزيد</button></div>
     ${doors.length ? `<div class="chips" aria-label="المداخل">${doors.map((d, i) => `<button class="chip" style="--c:${CATC.gate}" data-a="door" data-i="${i}">${icon('gate')}${h(d.n)}</button>`).join('')}</div>` : ''}${more ? `<div class="chips">${s.ph ? `<a class="chip" style="color:inherit;text-decoration:none" href="tel:${h(s.ph.replace(/[^+\d]/g, ''))}">${icon('phone')}اتصال</a>` : ''}<button class="chip" data-a="home">${icon('home')}تعيين كمنزل</button><button class="chip" data-a="work">${icon('work')}تعيين كعمل</button><button class="chip" data-a="fix">${icon('edit')}تصحيح أو إضافة</button></div>` : ''}</div></div>`,
-    { x: home, door: b => { const d = doors[+b.dataset.i!]; pick({ n: `${s.n}، ${d.n}`, x: d.x, y: d.y, c: 'gate' }); }, go: plan, more: () => { more = !more; draw(); }, save: () => { S.saved = k ? S.saved.filter(q => !same(q, s)) : [s, ...S.saved]; save(); draw(); }, home: () => { S.home = s; save(); toast('تم حفظ المنزل'); }, work: () => { S.work = s; save(); toast('تم حفظ مكان العمل'); }, share: () => share(s), fix: () => correct(s) }, 'place'); };
+    { x: from ?? home, door: b => { const d = doors[+b.dataset.i!]; pick({ n: `${s.n}، ${d.n}`, x: d.x, y: d.y, c: 'gate' }, from); }, go: plan, more: () => { more = !more; draw(); }, save: () => { S.saved = k ? S.saved.filter(q => !same(q, s)) : [s, ...S.saved]; save(); draw(); }, home: () => { S.home = s; save(); toast('تم حفظ المنزل'); }, work: () => { S.work = s; save(); toast('تم حفظ مكان العمل'); }, share: () => share(s), fix: () => correct(s) }, 'place'); };
   draw(); if (s.c !== 'gate') call('doors', s.n, me ?? s, s.x, s.y).then((d: Hit[]) => { if (d.length && sel === s && screen === 'place') { doors = d.slice(0, 8); draw(); } });
   if (!s.sub) { const a = await call('around', { x: s.x, y: s.y }); s.sub = [a.mark && a.mark !== s.n ? `قرب ${a.mark}` : '', a.area !== s.n ? a.area : '', a.town].filter((v, i, l) => v && l.indexOf(v) === i).join('، '); if (sel === s && screen === 'place') draw(); }
 }
@@ -404,7 +418,7 @@ function settings() { tabAt = 'set';
   <h3>علامتك على الطريق</h3><p class="hint">تظهر لك بدل السهم، وللسائقين الآخرين إذا سمحت بذلك.</p><div class="marks" role="radiogroup" aria-label="علامتك في الرحلات">${Object.entries(MARKS).map(([k, [n]]) => `<button role="radio" aria-checked="${S.prof.mk === k}" data-a="mk" data-k="${k}">${mark(k)}<span>${n}</span></button>`).join('')}</div><div class="box">${sw('seen', 'إظهار علامتي للسائقين الآخرين', 'يرون علامتك وسرعتك أثناء الملاحة فقط، من دون اسمك ووجهتك، ومن دون أول الرحلة وآخرها', S.seen)}</div>
   <h3>الخريطة من دون إنترنت</h3><div class="box">${go('packs', 'down', 'خرائط دون اتصال', 'نزّل خريطة محافظتك')}</div>
   <h3>الخصوصية والمساعدة</h3><div class="box">${sw('share', 'مشاركة سرعة السير', 'لحساب حركة المرور، من دون اسم، ومن دون بداية الرحلة ونهايتها', !!S.share)}${go('help', 'chat', 'المساعدة والملاحظات', 'أخبرنا بما يعجبك وما ينقصك')}</div>
-  <p class="foot">نسخة التطبيق ${__BUILD__} · الشوارع محدّثة حتى ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation</p>`,
+  <p class="foot">نسخة التطبيق ${__BUILD__} · الشوارع محدّثة حتى ${h(index.date)} · © OpenStreetMap contributors, Overture Maps Foundation, Foursquare Labs, GeoNames (CC BY 4.0), UN OCHA</p>`,
   { mode: b => { S.mode = b.dataset.k as any; save(); paint(); settings(); }, three: redo('three', paint), lite: () => { S.lite = !lite(); save(); paint(); settings(); }, traffic: redo('traffic', drawTraffic), voice: redo('voice'), sound: () => { S.sound = !S.sound; save(); if (S.sound) chime(); settings(); }, alerts: redo('alerts', drawHaz), share: () => { S.share = !S.share; save(); settings(); }, mk: b => { S.prof.mk = b.dataset.k!; save(); remark(); if (pos) setMe(pos.x, pos.y, pos.b, !!track); settings(); }, seen: () => { S.seen = !S.seen; save(); if (!S.seen && me) { const g = regionAt(me.x, me.y); if (g) live.beSeen(g.id, null); } settings(); }, packs: offline, help }, home);
 }
 function offline() {
