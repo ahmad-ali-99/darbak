@@ -2,7 +2,7 @@
 import pyarrow.parquet as pq, numpy as np, shapely, gzip, json, os, re, collections, sys
 from common import *
 os.makedirs(OUT+"/search",exist_ok=True); os.makedirs(OUT+"/gj",exist_ok=True)
-CATS="other food cafe shop mall market pharmacy hospital clinic mosque church school university hotel fuel bank gov police park sport car office beauty tourism airport transport parking nature entertainment bakery area street building".split()
+CATS="other food cafe shop mall market pharmacy hospital clinic mosque church school university hotel fuel bank gov police park sport car office beauty tourism airport transport parking nature entertainment bakery area street building gate".split()
 RULES=[("fuel","gas_station|fuel|petrol|charging_station"),("pharmacy","pharmacy"),("hospital","^hospital|_hospital|emergency_room"),("clinic","clinic|doctor|dental|health|medical|surgery|laborator|diagnostic|outpatient|care_facility|womens_care|vision|physical_therapy"),
 ("mosque","muslim|mosque"),("church","christian|church"),("bakery","bakery|dessert|sweet|ice_cream|patisserie"),("cafe","cafe|coffee|tea_room|hookah"),("food","restaurant|eatery|food_court|diner|pizz|burger|bar$|food_stand|grill|kebab"),
 ("mall","shopping_mall|department_store|warehouse_club"),("market","grocery|supermarket|market|food_and_beverage_store|convenience"),("bank","bank|atm|money|currency|financial"),("university","university|college"),("school","school|education|learning|tutoring|library|kindergarten"),
@@ -29,7 +29,8 @@ for r in rows:
         if p.search(nm): c=k; break
     conf=r["confidence"] or 0
     # low-confidence rows without any category are mostly personal pages, not places
-    if conf<.3 or (c=="other" and conf<.6) or len(nm)<2 or len(nm)>90: continue
+    known=any(p.search(nm) for _,p in NAMEHINT) or re.search(r"^(كراج|سوق|أسواق|اسواق|مجمع|عمارة|دائرة|مديرية|معهد|معرض|قاعة|نادي|ملعب|محطة|مركز|عيادة|مختبر)\b",nm) # says what it is: worth keeping even when the source is unsure
+    if conf<(.12 if known else .3) or (c=="other" and conf<.6) or len(nm)<2 or len(nm)>90: continue
     x,y=shapely.get_coordinates(shapely.from_wkb(r["geometry"]))[0]; k=(nm,round(x,3),round(y,3))
     if k in seen: continue
     seen.add(k); alt=cm.get("en") or (n["primary"] if n["primary"]!=nm else ""); ph=(r["phones"] or [""])[0]
@@ -44,12 +45,12 @@ def oname(t): return t.get("name:ar") or t.get("name") or t.get("official_name")
 def ocat(t):
     a=t.get("amenity")
     if a=="place_of_worship": return {"muslim":"mosque","christian":"church"}.get(t.get("religion"),"mosque" if re.search(r"جامع|مسجد|حسيني",oname(t)) else "tourism")
-    return AM.get(a) or SH.get(t.get("shop")) or ("shop" if t.get("shop") else None) or TO.get(t.get("tourism")) or LE.get(t.get("leisure")) or ("airport" if t.get("aeroway") else None) or ("clinic" if t.get("healthcare") else None) or ("gov" if t.get("office") else None) or ("tourism" if t.get("historic") else None)
+    return AM.get(a) or SH.get(t.get("shop")) or ("shop" if t.get("shop") else None) or TO.get(t.get("tourism")) or LE.get(t.get("leisure")) or ("airport" if t.get("aeroway") else None) or ("clinic" if t.get("healthcare") else None) or ("gov" if t.get("office") else None) or ("tourism" if t.get("historic") or t.get("tourism") else None) or ("transport" if t.get("highway")=="bus_stop" or t.get("railway") else None) or ("office" if t.get("craft") else None) or ("sport" if t.get("leisure") in("fitness_centre","pitch","swimming_pool","golf_course","sports_hall") else "entertainment" if t.get("leisure") else None) or ("gov" if a in("social_facility","public_building") else "entertainment" if a in("events_venue","nightclub","studio","arts_centre","internet_cafe") else "food" if a in("food_court","bbq") else "school" if a in("language_school","driving_school","training","prep_school","childcare") else "other" if a else None)
 O=[]
 def loadj(f): return json.load(open(f"{RAW}/{f}")) if os.path.exists(f"{RAW}/{f}") else []
 for x,y,t in loadj("osm_places.json"):
     c=ocat(t); 
-    if not c or t.get("access") in("private","no") or any(k.startswith(("disused","abandoned")) for k in t): continue
+    if not c or t.get("military") or t.get("access") in("private","no") or any(k.startswith(("disused","abandoned")) for k in t): continue
     nm=oname(t).strip()
     if re.search(r"سيطر[ةه]|تفتيش|check ?point",nm,re.I): continue # security positions stay off the map
     if t.get("amenity")=="atm": nm=("صراف آلي "+(nm or t.get("operator:ar") or t.get("operator") or "")).strip()
@@ -57,7 +58,7 @@ for x,y,t in loadj("osm_places.json"):
     if generic: 
         if c not in GENERIC or c in("school","clinic"): continue
         b=t.get("brand:ar") or t.get("brand") or t.get("operator:ar") or t.get("operator"); nm=GENERIC[c]+(" "+b if b else "")
-    O.append([nm[:90],t.get("name:en") or "",c,x,y,.6 if generic else .95,t.get("phone") or t.get("contact:phone") or "",(t.get("opening_hours") or "")[:60]])
+    O.append([nm[:90],"; ".join(dict.fromkeys(x for x in(t.get("name:en"),t.get("alt_name"),t.get("name")) if x and x!=nm)),c,x,y,.6 if generic else .95,t.get("phone") or t.get("contact:phone") or "",(t.get("opening_hours") or "")[:60]])
 # Overture's own building / land-use / infrastructure outlines (also from OSM): covers us if the fetch above is missing
 shapely.prepare(IRAQ)
 def outlines(f,key,m,named=True):
@@ -70,6 +71,7 @@ def outlines(f,key,m,named=True):
         O.append([(("صراف آلي "+nm).strip() if c=="atm" else nm or GENERIC[q])[:90],(dict(n["common"] or []).get("en") or "") if n else "",q,xy[k][0],xy[k][1],.9 if nm else .55,"",""])
 outlines("building","class",dict(mosque="mosque",hospital="hospital",school="school",university="university",church="church",hotel="hotel",supermarket="market"))
 outlines("land_use","class",dict(school="school",university="university",college="university",hospital="hospital",clinic="clinic",stadium="sport",park="park",cemetery="tourism",theme_park="entertainment"))
+outlines("infrastructure","class",dict(bus_stop="transport",railway_station="transport",subway_station="transport",ferry_terminal="transport",fountain="tourism",dam="tourism",viewpoint="tourism",plant="office",marina="transport",recycling="office"))
 outlines("infrastructure","class",dict(parking="parking",atm="bank",bus_station="transport",charging_station="fuel",international_airport="airport",regional_airport="airport",airport="airport"),named=False)
 norm=lambda s:re.sub(r"[^\w]+","",re.sub("[أإآ]","ا",s).replace("ة","ه").replace("ى","ي"))
 SECURITY=re.compile(r"مكافح[ةه] ال[اإ]رهاب|استخبارات|مخابرات|ال[أا]من الوطني|جهاز ال[أا]من|عمليات (بغداد|البصرة|نينوى|الأنبار|الانبار)|معسكر|ثكن[ةه]|مفارز|كلاب بوليسي|لواء \d|فوج |الحشد الشعبي|قاعد[ةه] (عسكري|جوي)|وزار[ةه] الدفاع|counter.?terror|intelligence (agency|service)|military|army base",re.I)
@@ -89,7 +91,53 @@ for p in sorted(O,key=lambda p:-p[5]-(.02 if re.search("[؀-ۿ]",p[0]) else 0))+
     if q: q[6]=q[6] or p[6]; q[7]=q[7] or p[7]; q[1]=q[1] or p[1]; continue
     near[round(p[3]/.003),round(p[4]/.003)].append(p); allp.append(p)
 P=allp; after=collections.Counter(p[2] for p in P); print("sources: osm/outlines",len(O)); print("places by kind (before -> after):",{c:(before[c],after[c]) for c in ("fuel","mosque","pharmacy","hospital","bank","school","market","parking","food","police")})
-imp={"airport":5,"hospital":4,"mall":4,"university":4,"park":3,"tourism":3,"fuel":3,"mosque":3,"hotel":3,"police":3,"gov":2,"bank":2,"market":2,"food":2,"cafe":2,"school":2,"pharmacy":2,"sport":2,"church":3}
+# ---- entrances of the big places: nobody has named most of them, but the ground is mapped. An entrance is a mapped gate on the
+# edge, or a road crossing it. It is named by its side and the street outside, never by an invented name
+VK={"park":"park","theme_park":"park","zoo":"park","university":"university","college":"university","hospital":"hospital","stadium":"sport","cemetery":"tourism","fairground":"entertainment"}
+GATEN=re.compile(r"بواب[ةه]|^باب |مدخل|[Gg]ate\b|[Ee]ntrance"); M=111195; gates=[]; core=lambda s:{w for w in re.sub(r"[^\w ]"," ",re.sub("[أإآ]","ا",s).replace("ة","ه").replace("ى","ي")).split() if w not in("متنزه","منتزه","حديقه","جامعه","مستشفي","كليه","ملعب","مدينه","مقبره","العام","التعليمي","Al","al","the")}
+def entrances():
+    lu=pq.read_table(RAW+"/land_use.parquet",columns=["class","names","geometry"],filters=[("class","in",list(VK))]); lu=lu.take([i for i,n in enumerate(lu["names"].to_pylist()) if n and n["primary"]])
+    vg=shapely.make_valid(shapely.from_wkb(lu["geometry"].to_numpy(zero_copy_only=False))); ar=shapely.area(vg)*M*M*cosl; ok=(ar>12000)&shapely.intersects(IRAQ,vg)
+    sg=pq.read_table(RAW+"/iq_seg.parquet",columns=["class","names","geometry","road_flags"]); sc=sg["class"].to_pylist(); sn=sg["names"].to_pylist(); sf=sg["road_flags"]; g=shapely.from_wkb(sg["geometry"].to_numpy(zero_copy_only=False)); rt=shapely.STRtree(g)
+    it=pq.read_table(RAW+"/infrastructure.parquet",columns=["class","names","geometry"],filters=[("class","in",["gate","lift_gate","entrance","swing_gate"])]); ig=shapely.centroid(shapely.from_wkb(it["geometry"].to_numpy(zero_copy_only=False))); inn=it["names"].to_pylist(); gt=shapely.STRtree(ig); pt=shapely.STRtree(shapely.points([(p[3],p[4]) for p in P]))
+    CAR={"primary","secondary","tertiary","residential","unclassified","service","living_street"}; FOOT={"footway","pedestrian","path","track","steps"}; done=[]
+    for i in sorted(np.flatnonzero(ok),key=lambda i:-ar[i]):
+        n=lu["names"][int(i)].as_py(); nm=(dict(n["common"] or []).get("ar") or n["primary"]).strip(); v=vg[i]
+        if SECURITY.search(nm) or not re.search("[؀-ۿ]",nm) or any(k==norm(nm) and shapely.distance(v,w)*M<300 for k,w in done): continue
+        done.append((norm(nm),v)); c=VK[lu["class"][int(i)].as_py()]; cx,cy=shapely.get_coordinates(shapely.point_on_surface(v))[0]; cen=shapely.centroid(v); edge=shapely.boundary(v); cand=[]
+        # one entry for the place itself: copies of it from other sources inside the same ground become other names of it
+        near_=v.buffer(60/M); inside=[P[j] for j in pt.query(near_,predicate="intersects")]; me=next((p for p in inside if norm(p[0])==norm(nm)),None)
+        if me is None: me=[nm,"",c,cx,cy,.95,"",""]; P.append(me)
+        me[2]=c; me[5]=.95; me.append(float(ar[i])); K=core(nm)
+        for p in inside:
+            if p is not me and p[2] in(c,"entertainment" if c=="park" else c) and core(p[0]) and core(p[0])<=K and len(p[0])<40: me[1]="; ".join(dict.fromkeys(x for x in (me[1],p[0],p[1]) if x)); me[6]=me[6] or p[6]; me[7]=me[7] or p[7]; p[2]=None
+        for j in gt.query(edge.buffer(18/M),predicate="intersects"): cand.append((3,*shapely.get_coordinates(ig[j])[0],(inn[j] or {}).get("primary") or ""))
+        for j in rt.query(edge,predicate="intersects"):
+            if sc[j] not in CAR|FOOT: continue
+            f=str(sf[int(j)].as_py() or "")
+            if "is_tunnel" in f or "is_bridge" in f: continue
+            # it must really go in: a road along the fence is not an entrance
+            if shapely.length(shapely.intersection(g[j],v))*M<12: continue
+            for q in shapely.get_coordinates(shapely.intersection(edge,g[j]))[:2]: cand.append((2 if sc[j] in CAR else 1,*q,""))
+        cand.sort(key=lambda q:(-q[0],-len(q[3]))); pick=[]; gap=max(70,min(250,np.sqrt(ar[i])*.28))
+        for q in cand:
+            if all(np.hypot((q[1]-o[1])*cosl,q[2]-o[2])*M>gap for o in pick): pick.append(q)
+            if len(pick)>=(8 if ar[i]>3e5 else 5): break
+        used=collections.Counter(); out=[]
+        for q in pick:
+            dx,dy=(q[1]-cen.x)*cosl,q[2]-cen.y; a=(np.degrees(np.arctan2(dx,dy))+360)%360; side=["الشمالي","الشمالي الشرقي","الشرقي","الجنوبي الشرقي","الجنوبي","الجنوبي الغربي","الغربي","الشمالي الغربي"][int((a+22.5)//45)%8]; here=shapely.Point(q[1],q[2]); best=None
+            for j in rt.query(here.buffer(130/M),predicate="intersects"):
+                if sc[j] in FOOT or sc[j] in("motorway","motorway_link") or not(sn[j] and sn[j]["primary"]): continue
+                s=pretty(dict(sn[j]["common"] or []).get("ar") or sn[j]["primary"]); d=shapely.distance(g[j],here)*M+(0 if not s.startswith("زقاق") else 60)
+                if re.search("[؀-ۿ]",s) and not SECURITY.search(s) and (best is None or d<best[0]): best=(d,s)
+            out.append([q,side,best and best[1]])
+        for q,side,street in out:
+            if q[3] and re.search("[؀-ۿ]",q[3]): label=q[3]
+            else: label=f"المدخل {side}"+(f"، {street}" if street else "")
+            used[label]+=1; label+=f" ({used[label]})" if used[label]>1 else ""
+            gates.append([f"{nm}: {label}"[:110],nm,"gate",q[1],q[2],.9,"",""])
+entrances(); P=[p for p in P if p[2]]; print("entrances",len(gates),"of",len({g[1] for g in gates}),"places"); P+=gates
+imp={"gate":1,"airport":5,"hospital":4,"mall":4,"university":4,"park":3,"tourism":3,"fuel":3,"mosque":3,"hotel":3,"police":3,"gov":2,"bank":2,"market":2,"food":2,"cafe":2,"school":2,"pharmacy":2,"sport":2,"church":3}
 px=np.array([p[3] for p in P]); py=np.array([p[4] for p in P]); preg=region_of(px,py)
 print("places kept",len(P),collections.Counter(p[2] for p in P).most_common())
 # areas
@@ -159,6 +207,8 @@ def parents(xs,ys):
 apar=parents(ax,ay); spar=parents(np.array([a[2] for a in ST]),np.array([a[3] for a in ST])); ppar=parents(px,py); bx=np.array([b[3] for b in B]); by_=np.array([b[4] for b in B]); breg=region_of(bx,by_); bpar=parents(bx,by_); print("districts",len(PAR))
 cl=lambda t:re.sub(r"[\t\n\r]+"," ",t or "").strip()
 tot=0
+# the size of the ground says how well known a place is
+rank=lambda p:0 if p[2]=="gate" else imp.get(p[2],1)+(1 if p[5]>.8 else 0)+(0 if len(p)<9 else 3 if p[8]>4e5 else 2 if p[8]>1e5 else 1 if p[8]>3e4 else 0)
 for ri,rc in enumerate(REGIONS[1:],1):
     L=[]
     for k in np.flatnonzero(areg==ri):
@@ -166,7 +216,7 @@ for ri,rc in enumerate(REGIONS[1:],1):
     for k in np.flatnonzero(sreg==ri):
         a=ST[k]; L.append((a[4],"street",a[0],a[1],a[2],a[3],"","",spar[k]))
     for k in np.flatnonzero(preg==ri):
-        p=P[k]; L.append((imp.get(p[2],1)+(1 if p[5]>.8 else 0),p[2],p[0],p[1],p[3],p[4],p[6],p[7],ppar[k]))
+        p=P[k]; L.append((rank(p),p[2],p[0],p[1],p[3],p[4],p[6],p[7],ppar[k]))
     for k in np.flatnonzero(breg==ri):
         b=B[k]; L.append((2,"building",b[0],b[1],b[3],b[4],"","",bpar[k]))
     L.sort(key=lambda r:(r[1],r[4],r[5])); 
@@ -182,7 +232,8 @@ json.dump(CATS,open(OUT+"/search/cats.json","w"))
 def feat(x,y,p,mz): return json.dumps({"type":"Feature","tippecanoe":{"minzoom":mz},"properties":p,"geometry":{"type":"Point","coordinates":[round(x,6),round(y,6)]}},ensure_ascii=False)
 with open(OUT+"/gj/poi.json","w") as f:
     for p in P:
-        i=imp.get(p[2],1)+(1 if p[5]>.8 else 0); f.write(feat(p[3],p[4],{"n":p[0],"c":p[2],"r":i},12 if i>=5 else 13 if i>=4 else 14)+"\n")
+        if p[2]=="gate": f.write(feat(p[3],p[4],{"n":p[0].split(": ",1)[1],"c":"gate","r":0},16)+"\n"); continue
+        i=rank(p); f.write(feat(p[3],p[4],{"n":p[0],"c":p[2],"r":i},12 if i>=5 else 13 if i>=4 else 14)+"\n")
 with open(OUT+"/gj/label.json","w") as f:
     for a in A:
         kind={"region":"region","county":"county","locality":"city" if a[6]=="city" else "town" if a[6]=="town" else "village"}.get(a[2],"hood")

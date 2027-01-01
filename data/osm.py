@@ -4,14 +4,15 @@ import json, sys, collections, osmium
 from common import RAW
 NAMED=("place","landuse","building","junction","man_made","residential","natural","waterway","bridge","railway")
 ALT=("alt_name","old_name","loc_name","short_name","name:en","official_name","alt_name:ar","old_name:ar","name:ku","name:ckb","int_name")
-KEYS=("amenity","shop","tourism","historic","leisure","office","healthcare","aeroway")
-KEEP=("name","name:ar","name:en","official_name","religion","phone","contact:phone","opening_hours","brand","brand:ar","operator","operator:ar","access","traffic_calming","highway")+KEYS
+KEYS=("amenity","shop","tourism","historic","leisure","office","healthcare","aeroway","craft")
+KEEP=("name","name:ar","name:en","official_name","religion","phone","contact:phone","opening_hours","brand","brand:ar","operator","operator:ar","access","traffic_calming","highway","railway","military","alt_name")+KEYS
 AM=set("fuel charging_station car_wash parking place_of_worship pharmacy hospital clinic doctors dentist bank atm bureau_de_change police fire_station post_office townhall courthouse restaurant fast_food cafe ice_cream marketplace cinema theatre community_centre school university college kindergarten library bus_station".split())
 VAL=dict(tourism=set("hotel motel guest_house museum attraction viewpoint zoo".split()),leisure=set("park stadium sports_centre water_park garden".split()),office={"government","diplomatic"},aeroway={"aerodrome"})
 SHOP_NO_NAME=set("supermarket bakery car_repair mall tyres".split())
 def wanted(t):
     named="name" in t or "name:ar" in t
     if t.get("amenity") in AM: return True
+    if named and ("amenity" in t or "office" in t or "craft" in t or "leisure" in t or "tourism" in t or t.get("highway") in("bus_stop","services") or t.get("railway") in("station","halt")): return t.get("tourism")!="information"
     if "shop" in t: return named or t["shop"] in SHOP_NO_NAME
     for k,v in VAL.items():
         if t.get(k) in v: return named or k=="tourism" and t[k]!="viewpoint"
