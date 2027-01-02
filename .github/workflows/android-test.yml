@@ -8,7 +8,7 @@ jobs:
     name: ${{ matrix.v }}
     runs-on: ubuntu-latest
     # the car's window needs a renderer that can really draw the map; the phone's walk is steadier on the plain one
-    strategy: { fail-fast: false, matrix: { part: [phone], gpu: [swiftshader_indirect], v: [full, string, glow, deco, bld, tufts, lite] } }
+    strategy: { fail-fast: false, matrix: { part: [phone], gpu: [swiftshader_indirect], v: [old, old2, new, nosense] } }
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -19,6 +19,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: |
+          case ${{ matrix.v }} in old*) git fetch -q --depth 1 origin c82e15882a2fbf85f24aab646134883a14813f96; git checkout -q c82e15882a2fbf85f24aab646134883a14813f96 -- app/src app/vite.config.ts; rm -f app/facade.ts app/src/motion.ts app/src/sensors.ts app/src/deco.ts app/src/green.ts;; nosense) sed -i 's/subs.add(cb); listen();/subs.add(cb);/' app/src/geo.ts;; esac; grep -c listen app/src/geo.ts || true
           cd app && npm ci && DARBAK_T=${{ '9999999999999' }} npx vite build && npx cap sync android
           cd ../android && if [ "${{ matrix.part }}" = car ]; then bash ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest; else bash ./gradlew -q :app:assembleCheck; fi; mkdir -p /tmp/t /tmp/shots && cd /tmp/t && npm init -y >/dev/null && npm i playwright
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
