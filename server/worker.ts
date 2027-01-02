@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Account, api, Group, Places, places, type PeopleEnv } from './people';
-export { Account, Group, Places };
+import { Desk } from './desk';
+export { Account, Desk, Group, Places };
 import { check, Limit, nowhere, slot, Speeds, Usual, TTL, twin, vote, type Report } from './logic';
 interface Env extends PeopleEnv { ROOM: DurableObjectNamespace<Room>; ORIGINS?: string; /** shorter timers, for tests only */ TICK_MS?: string; KEEP_MS?: string; /** how often one address may call in a minute; CODES is for anything that could be guessed */ CALLS?: RateLimit; CODES?: RateLimit }
 const ROOMS = /^IQ-(BG|BA|NI|AR|SU|DA|KI|AN|SD|DI|BB|KA|NA|QA|WA|DQ|MA|MU|HA)$/;
@@ -63,6 +64,8 @@ export class Room extends DurableObject<Env> {
   private wake() { if (!this.stale) return; this.stale = false; this.all({ t: 'sr' }); this.marked = true; this.flush(); }
   private all(m: object) { const s = JSON.stringify(m); for (const w of this.ctx.getWebSockets()) try { w.send(s); } catch { /* closing */ } }
   private save(r: Report) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO r VALUES(?,?,?)', r.id, JSON.stringify({ ...r, v: this.voted.get(r.id) }), r.exp); this.plan(); }
+  /** for the desk: phones connected right now, and what they reported */
+  now() { const t = Date.now(); return { n: this.ctx.getWebSockets().length, r: [...this.reports.values()].filter(r => r.exp > t) }; }
   /** a reviewer removes a false report */
   erase(id: string) { const had = this.reports.has(id); if (had) this.kill(id); return had; }
   private kill(id: string) { this.reports.delete(id); this.voted.delete(id); this.ctx.storage.sql.exec('DELETE FROM r WHERE id = ?', id); this.all({ t: 'x', id }); }

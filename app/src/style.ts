@@ -44,7 +44,7 @@ export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { thr
       traffic: geo('traffic'),
       route: geo('route'),
       near: geo('near'),
-      haz: geo('haz'), ppl: geo('ppl'),
+      haz: geo('haz'), ppl: geo('ppl'), ads: geo('ads'),
       acc: geo('acc'),
     },
     sky: { 'sky-color': p.sky, 'horizon-color': p.horizon, 'fog-color': p.fog, 'fog-ground-blend': .55, 'horizon-fog-blend': .7, 'sky-horizon-blend': .8, 'atmosphere-blend': 0 },
@@ -75,6 +75,9 @@ export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { thr
       o.three
         ? { id: 'bld', type: 'fill-extrusion', source: 'b', 'source-layer': 'b', minzoom: 14.6, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 0, p.bld, 14, p.bld, 60, p.roof], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.6, 0, 15.6, ['get', 'h']], 'fill-extrusion-opacity': .92, 'fill-extrusion-vertical-gradient': true } }
         : { id: 'bld', type: 'fill', source: 'b', 'source-layer': 'b', minzoom: 15, paint: { 'fill-color': p.bld, 'fill-opacity': .8 } },
+      o.three
+        ? { id: 'ads', type: 'fill-extrusion', source: 'ads', minzoom: 14.6, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.6, 0, 15.6, ['get', 'h']], 'fill-extrusion-opacity': .97, 'fill-extrusion-vertical-gradient': true } }
+        : { id: 'ads', type: 'fill', source: 'ads', minzoom: 15, paint: { 'fill-color': ['get', 'c'], 'fill-opacity': .9 } },
       { id: 'road-n', type: 'symbol', source: 'v', 'source-layer': 'road', minzoom: 11.5, filter: ['has', 'n'], layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': T(['interpolate', ['linear'], ['zoom'], 12, ['match', ['get', 'c'], ['mw', 'tr', 'pr'], 11.5, 10.5], 18, 15]), 'symbol-spacing': 320 * k, 'text-padding': 8, 'symbol-sort-key': ['match', ['get', 'c'], 'mw', 0, 'tr', 1, 'pr', 2, 'se', 3, 'te', 4, 9] }, paint: { 'text-color': p.text, 'text-halo-color': p.halo, 'text-halo-width': 1.8 } },
       { id: 'water-n', type: 'symbol', source: 'v', 'source-layer': 'water', minzoom: 9, filter: ['all', ['has', 'n'], ['==', ['get', 'k'], 'river']], layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': T(13), 'symbol-spacing': 500 * k }, paint: { 'text-color': p.waterText, 'text-halo-color': p.water, 'text-halo-width': 1 } },
       { id: 'ppl', type: 'symbol', source: 'ppl', minzoom: 14, layout: { 'icon-image': ['concat', 'c-', ['get', 'c']], 'icon-size': T(['interpolate', ['linear'], ['zoom'], 14, .7, 17, 1]), 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': T(12.5), 'text-max-width': 8, 'text-variable-anchor': ['top', 'left', 'right', 'bottom'], 'text-radial-offset': 1.15, 'text-optional': true }, paint: { 'text-color': p.poi, 'text-halo-color': p.halo, 'text-halo-width': 1.5 } } as any,

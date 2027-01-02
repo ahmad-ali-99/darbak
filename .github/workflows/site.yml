@@ -34,7 +34,7 @@ jobs:
         run: rustup target add wasm32-unknown-unknown && cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown && cp engine/target/wasm32-unknown-unknown/release/darbak_engine.wasm app/src/engine.wasm
       - name: Web app
         working-directory: app
-        run: npm ci && npx tsc --noEmit && npx vite build && cp -r dist /tmp/web
+        run: npm ci && npx tsc --noEmit && npx vite build && cp -r dist /tmp/web && npx vite build -c admin/vite.config.ts --outDir /tmp/web/admin
       - name: APK
         env: { KEY: '${{ secrets.DARBAK_KEYSTORE_B64 }}', DARBAK_KEY_PASS: '${{ secrets.DARBAK_KEY_PASS }}', DARBAK_BUILD: '${{ github.run_number }}' }
         if: env.KEY != ''

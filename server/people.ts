@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { Limit } from './logic';
+import { Limit, type Report } from './logic';
+import type { Desk } from './desk';
 const enc = new TextEncoder(), hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map(x => x.toString(16).padStart(2, '0')).join('');
 export const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 const rnd = (n = 24) => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -22,7 +23,15 @@ export class Account extends KV<unknown> {
   private bad() { const now = Date.now(); return (this.get<[number, string][]>('wrong') ?? []).filter(q => now - q[0] < 86400_000); }
   private tokens() { const now = Date.now(); return (this.get<Tok[]>('tok') ?? []).filter(t => now - t[1] < AGE); }
   private async token(kind = 0) { const t = rnd(), l = this.tokens(); l.push([await sha(t), Date.now(), kind]); this.set('tok', l.slice(-8)); return t; }
+  /** once a day the desk hears that this account is in use: only the name and the time */
   async op(op: string, m: any, from = ''): Promise<Response> {
+    const r = await this.run(op, m, from), d = Math.floor(Date.now() / 86400_000); if (!r.ok || op === 'delete' || op === 'logout' || this.get('sd') === d) return r;
+    this.set('sd', d); const h = new Headers(r.headers); h.set('x-seen', String(this.born())); return new Response(r.body, { status: r.status, headers: h });
+  }
+  /** stopped by the desk: cannot sign in or act, but may still delete itself */
+  block(off: boolean) { if (this.get('acc')) this.set('off', off); }
+  private async run(op: string, m: any, from: string): Promise<Response> {
+    if (op !== 'signup' && op !== 'delete' && this.get('off')) return J({ error: 'off' }, 403);
     const a = this.get<Acc>('acc'), blob = (v: unknown, n: number) => typeof v === 'string' && v.length > 0 && v.length <= n;
     if (op === 'signup') {
       if (a) return J({ error: 'taken' }, 409); if (!H64.test(m.a) || !H64.test(m.r) || !blob(m.wp, 400) || !blob(m.wr, 400) || !blob(m.data, 90_000)) return J({ error: 'bad' }, 400);
@@ -44,7 +53,7 @@ export class Account extends KV<unknown> {
     return J({ error: 'op' }, 404);
   }
   /** is this key signed in, and since when does the account exist: a deleted and re-taken name is not the same person */
-  async who(token: string) { const a = this.get<Acc>('acc'), th = await sha(token); return a && this.tokens().some(x => same(x[0], th)) ? a.made : 0; }
+  async who(token: string) { const a = this.get('off') ? undefined : this.get<Acc>('acc'), th = await sha(token); return a && this.tokens().some(x => same(x[0], th)) ? a.made : 0; }
   born() { return this.get<Acc>('acc')?.made ?? 0; }
   /** small counter per address, so nobody can mass-create or guess codes */
   async hit(kind: string, max: number, per: number): Promise<boolean> { if (!await this.ctx.storage.getAlarm()) await this.ctx.storage.setAlarm(Date.now() + 26 * 3600_000); const now = Date.now(), l = (this.get<number[]>(kind) ?? []).filter(t => now - t < per); if (l.length >= max) return false; l.push(now); this.set(kind, l); return true; }
@@ -150,6 +159,8 @@ export class Places extends KV<unknown> {
   /** what changed for everyone since the phone last asked */
   since(rev: number) { const l = this.rows('SELECT * FROM s WHERE rev > ? ORDER BY rev LIMIT 5000', rev), pub = l.filter(r => r.st === 1).map(r => { const { note: _n, at: _a, v: _v, ...d } = JSON.parse(r.d) as Sug; return d; }); return { rev: l.length ? l[l.length - 1].rev : rev, add: pub, del: rev ? l.filter(r => r.st !== 1).map(r => r.id) : [] }; }
   status(ids: unknown) { return Array.isArray(ids) ? Object.fromEntries(ids.slice(0, 100).filter(i => typeof i === 'string').flatMap(i => this.rows('SELECT * FROM s WHERE id = ?', i).map(r => [r.id, r.st]))) : {}; }
+  /** what was decided lately, newest first */
+  done() { return (this.ctx.storage.sql.exec('SELECT st, d, by FROM s WHERE st != 0 ORDER BY rev DESC LIMIT 60').toArray() as unknown as { st: number; d: string; by: string }[]).map(r => ({ ...(JSON.parse(r.d) as Sug), st: r.st, by: r.by })); }
   queue() { return { n: this.count(), l: this.rows('SELECT * FROM s WHERE st = 0 ORDER BY at LIMIT 30').map(r => JSON.parse(r.d) as Sug) }; }
   /** st: 1 publish, 2 refuse, 0 back to waiting. The reviewer may correct it on the way */
   decide(id: string, st: number, e: any, who: string) {
@@ -161,14 +172,16 @@ export class Places extends KV<unknown> {
 const MAPS = /^((www\.|maps\.)?google\.(com|[a-z]{2}|com?\.[a-z]{2})|goo\.gl|maps\.app\.goo\.gl|maps\.apple(\.com)?|(www\.|ul\.)?waze\.com)$/;
 const until = (u: unknown) => Number.isFinite(u) && (u as number) > Date.now() ? Math.min(u as number, Date.now() + 7 * 86400_000) : 0;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
-export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; PLACES: DurableObjectNamespace<Places>; ROOM: { idFromName(n: string): DurableObjectId; get(i: DurableObjectId): { erase(id: string): Promise<boolean> } }; ADMIN?: string; /** signs the versions phones may install */ SEAL?: string; REPO?: string; /** name@time the account was made, separated by commas */ REVIEWERS?: string }
+export interface PeopleEnv { ACCOUNT: DurableObjectNamespace<Account>; GROUP: DurableObjectNamespace<Group>; PLACES: DurableObjectNamespace<Places>; ROOM: { idFromName(n: string): DurableObjectId; get(i: DurableObjectId): { erase(id: string): Promise<boolean>; now(): Promise<{ n: number; r: Report[] }> } }; DESK: DurableObjectNamespace<Desk>; ADMIN?: string; /** signs the versions phones may install */ SEAL?: string; REPO?: string; /** name@time the account was made, separated by commas */ REVIEWERS?: string }
+const desk = (env: PeopleEnv) => env.DESK.getByName('iraq'), GOV = 'BG BA NI AR SU DA KI AN SD DI BB KA NA QA WA DQ MA MU HA'.split(' ').map(g => 'IQ-' + g);
 export const places = (env: PeopleEnv) => env.PLACES.getByName('iraq');
 export async function api(op: string, req: Request, env: PeopleEnv): Promise<Response> {
   const body = await req.text(); if (body.length > 100_000) return J({ error: 'big' }, 413); let m: any; try { m = JSON.parse(body); } catch { return J({ error: 'bad' }, 400); } if (!m || typeof m !== 'object') return J({ error: 'bad' }, 400);
   const day = new Date().toISOString().slice(0, 10), from = (await sha(day + (env.ADMIN ?? '') + (req.headers.get('CF-Connecting-IP') ?? ''))).slice(0, 24), gate = env.ACCOUNT.getByName('gate/' + from), DAY = 86400_000;
   if (['signup', 'login', 'recover', 'pull', 'push', 'rekey', 'logout', 'delete'].includes(op)) {
     const u = userKey(m.u); if (!u) return J({ error: 'name' }, 400); if (op === 'signup' && !await gate.hit('signup', 20, DAY)) return J({ error: 'wait' }, 429); if ((op === 'login' || op === 'recover') && !await gate.hit('login', 60, 3600_000)) return J({ error: 'wait' }, 429);
-    return env.ACCOUNT.getByName('user/' + u).op(op, { ...m, u }, from);
+    const r = await env.ACCOUNT.getByName('user/' + u).op(op, { ...m, u }, from), made = Number(r.headers.get('x-seen')); if (made) await desk(env).seen(u, made).catch(() => {}); if (op === 'delete' && r.ok) await desk(env).gone(u).catch(() => {});
+    const h = new Headers(r.headers); h.delete('x-seen'); return new Response(r.body, { status: r.status, headers: h });
   }
   if (op === 'group') { if (!await gate.hit('group', 30, DAY)) return J({ error: 'wait' }, 429); const kind = m.kind === 'family' ? 'family' : 'trip'; for (let i = 0; i < 5; i++) { const code = [...crypto.getRandomValues(new Uint8Array(8))].map(b => ABC[b % ABC.length]).join(''); if (await env.GROUP.getByName(code).create(text(m.name, 30), kind)) return J({ code }); } return J({ error: 'retry' }, 500); }
   if (op === 'peek') { const c = String(m.code ?? '').toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return J({ error: 'none' }, 404); if (!await gate.hit('peek', 60, 3600_000)) return J({ error: 'wait' }, 429); const g = await env.GROUP.getByName(c).peek(); return g ? J(g) : J({ error: 'none' }, 404); }
@@ -181,12 +194,14 @@ export async function api(op: string, req: Request, env: PeopleEnv): Promise<Res
     } return J({ error: 'bad' }, 400);
   }
   if (op === 'seal') return seal(m, env);
+  if (op === 'hello') return J(await desk(env).hello(m, from));
+  if (op === 'desk') return manage(m, env, gate);
   if (op === 'feedback') { const t = typeof m.text === 'string' ? m.text.trim().slice(0, 1500) : ''; if (t.length < 3) return J({ error: 'bad' }, 400); if (!await gate.hit('feedback', 10, DAY)) return J({ error: 'wait' }, 429); await env.ACCOUNT.getByName('inbox').note(t, text(m.info, 200)); return J({ ok: true }); }
   if (op === 'suggest') { if (!await gate.hit('suggest', 60, DAY)) return J({ error: 'wait' }, 429); const r = await places(env).add(m); return J(r, r.error ? r.error === 'wait' ? 429 : 400 : 200); }
   if (op === 'mine') return J(await places(env).status(m.ids));
   if (op === 'queue' || op === 'decide' || op === 'erase') {
     if (typeof m.key === 'string' && !await gate.hit('key', 60, 3600_000)) return J({ error: 'wait' }, 429); const u = userKey(m.u), boss = !!env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)), made = !boss && u && typeof m.token === 'string' ? await env.ACCOUNT.getByName('user/' + u).who(m.token) : 0;
-    if (!boss && !(made && (env.REVIEWERS ?? '').split(',').includes(`${u}@${made}`))) return J({ error: 'no' }, 403);
+    if (!boss && !(made && ((env.REVIEWERS ?? '').split(',').includes(`${u}@${made}`) || await desk(env).role(u, made)))) return J({ error: 'no' }, 403);
     if (op === 'erase') return /^IQ-[A-Z]{2}$/.test(m.room) ? J({ ok: await env.ROOM.get(env.ROOM.idFromName(`${m.room}/k2`)).erase(String(m.id)) }) : J({ error: 'bad' }, 400);
     return op === 'queue' ? J(await places(env).queue()) : J({ ok: await places(env).decide(String(m.id), Number(m.st), m.e, boss ? 'admin' : u) });
   }
@@ -194,6 +209,35 @@ export async function api(op: string, req: Request, env: PeopleEnv): Promise<Res
   if (op === 'born') return env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)) ? J({ made: await env.ACCOUNT.getByName('user/' + userKey(m.u)).born() }) : J({ error: 'no' }, 403);
   if (op === 'inbox') return env.ADMIN && typeof m.key === 'string' && same(await sha(m.key), await sha(env.ADMIN)) ? J(await env.ACCOUNT.getByName('inbox').notes()) : J({ error: 'no' }, 403);
   return J({ error: 'op' }, 404);
+}
+/** The management page. Everybody signs in with an account; the role decides. Reviewers see places and reports only */
+async function manage(m: any, env: PeopleEnv, gate: { hit(k: string, n: number, p: number): Promise<boolean> }): Promise<Response> {
+  const D = desk(env), no = (e = 'no', s = 403) => J({ error: e }, s), todo = String(m.do ?? '');
+  if (todo === 'invite') { if (!await gate.hit('key', 60, 3600_000)) return no('wait', 429); if (!env.ADMIN || typeof m.key !== 'string' || !same(await sha(m.key), await sha(env.ADMIN))) return no(); const code = rnd(20); await D.invite(await sha(code)); return J({ code }); }
+  const u = userKey(m.u), made = u && typeof m.token === 'string' ? await env.ACCOUNT.getByName('user/' + u).who(m.token) : 0; if (!made) return no('signin', 401);
+  if (todo === 'claim') { if (!await gate.hit('key', 60, 3600_000)) return no('wait', 429); return typeof m.code === 'string' && /^[0-9a-f]{40}$/.test(m.code) && await D.claim(await sha(m.code), u, made) ? J({ role: 'owner' }) : no('code'); }
+  const role = await D.role(u, made); if (!role) return no();
+  type Now = { n: number; r: Report[] }; const room = (g: string) => env.ROOM.get(env.ROOM.idFromName(g + '/k2')) as { erase(id: string): Promise<boolean>; now(): Promise<Now> };
+  if (todo === 'me') return J({ role, wait: (await places(env).queue()).n });
+  if (todo === 'queue') return J(await places(env).queue());
+  if (todo === 'done') return J({ l: await places(env).done() });
+  if (todo === 'decide') return J({ ok: await places(env).decide(String(m.id), Number(m.st), m.e, u) });
+  if (todo === 'live') { const l = await Promise.all(GOV.map(async (g): Promise<[string, Now]> => { try { return [g, await room(g).now()]; } catch { return [g, { n: 0, r: [] }]; } })); return J({ n: Object.fromEntries(l.map(([g, q]) => [g, q.n])), r: l.flatMap(([g, q]) => q.r.map(r => ({ ...r, g }))) }); }
+  if (todo === 'erase') { if (!GOV.includes(m.g)) return no('bad', 400); const ok = await room(m.g).erase(String(m.id)); if (ok) await D.note(u, 'حذف بلاغًا'); return J({ ok }); }
+  if (role !== 'owner') return no();
+  if (todo === 'stats') return J(await D.stats());
+  if (todo === 'people') return J(await D.people(text(m.s, 20).toLowerCase(), Math.max(0, Number(m.skip) | 0)));
+  if (todo === 'person') {
+    const w = userKey(m.who), p = w ? await D.who(w) : null; if (!p) return no('none', 404); if (p.role === 'owner') return no('owner');
+    if (typeof m.off === 'boolean') { await env.ACCOUNT.getByName('user/' + w).block(m.off); await D.mark(w, { off: m.off }); await D.note(u, `${m.off ? 'أوقف' : 'أعاد'} حساب ${w}`); }
+    if (m.role === '' || m.role === 'reviewer') { await D.mark(w, { role: m.role }); await D.note(u, m.role ? `جعل ${w} مراجعًا` : `ألغى مراجعة ${w}`); } return J(await D.who(w));
+  }
+  if (todo === 'ads') return J({ l: await D.adverts() });
+  if (todo === 'ad') { const r = await D.save(m.ad ?? {}); if (r.id) await D.note(u, `حفظ إعلان ${text(m.ad.t, 40)}`); return J(r, r.error ? 400 : 200); }
+  if (todo === 'undoad') { await D.note(u, `حذف إعلان ${await D.drop(String(m.id))}`); return J({ ok: true }); }
+  if (todo === 'inbox') return J({ l: (await env.ACCOUNT.getByName('inbox').notes()).reverse() });
+  if (todo === 'log') return J({ l: await D.log() });
+  return no('op', 404);
 }
 /** The website's build asks for a seal on the list of its files. It proves itself with the pass GitHub signs for every run:
  *  our repository (by number, a name can be taken over), our main branch, our publishing workflow. Phones install nothing without a seal. */
