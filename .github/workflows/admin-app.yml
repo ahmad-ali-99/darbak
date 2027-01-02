@@ -1,0 +1,28 @@
+# Runs the management app on an Android emulator.
+name: admin-app
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ['admin-android/**', 'app/e2e/deskapp.cjs', '.github/workflows/admin-app.yml'] }
+permissions: { contents: read }
+jobs:
+  desk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: bash android/gradlew -p admin-android -q :app:assembleDebug && mkdir -p /tmp/t /tmp/shots && cp app/e2e/deskapp.cjs /tmp/t/ && cd /tmp/t && npm init -y >/dev/null && npm i playwright
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node /tmp/t/deskapp.cjs "$PWD/admin-android/app/build/outputs/apk/debug/app-debug.apk"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: desk-shot, path: /tmp/shots }

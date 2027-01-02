@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="name">إدارة دربك</string>
+    <color name="ink">#0b2b36</color>
+    <style name="Desk" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">@color/ink</item><item name="android:statusBarColor">@color/ink</item><item name="android:navigationBarColor">@color/ink</item></style>
+</resources>

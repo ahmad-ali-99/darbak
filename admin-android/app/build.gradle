@@ -1,0 +1,11 @@
+// The management page as an app of its own: a window on the website, so whatever is published there is what opens here.
+plugins { id 'com.android.application' }
+def key = System.getenv('DARBAK_KEYSTORE'), no = System.getenv('DARBAK_ADMIN_BUILD') ?: '1'
+android {
+    namespace = 'iq.darbak.admin'
+    compileSdk = 36
+    defaultConfig { applicationId 'iq.darbak.admin'; minSdkVersion 24; targetSdkVersion 36; versionCode Integer.parseInt(no); versionName "1.${no}" }
+    signingConfigs { release { if (key) { storeFile file(key); storePassword System.getenv('DARBAK_KEY_PASS'); keyAlias 'darbak'; keyPassword System.getenv('DARBAK_KEY_PASS') } } }
+    lint { checkReleaseBuilds false }
+    buildTypes { release { if (key) signingConfig signingConfigs.release; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
+}
