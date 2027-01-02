@@ -1,5 +1,6 @@
 /** Routing (WebAssembly) + search, off the main thread. */
 import wasmUrl from './engine.wasm?url';
+import { plant } from './green';
 let X: any, mem: WebAssembly.Memory;
 const ready = WebAssembly.instantiateStreaming(fetch(wasmUrl), {}).catch(async () => WebAssembly.instantiate(await (await fetch(wasmUrl)).arrayBuffer(), {})).then(r => { X = (r as any).instance.exports; mem = X.memory; });
 const out = (n: number) => new TextDecoder().decode(new Uint8Array(mem.buffer, X.out_ptr(), n).slice());
@@ -155,6 +156,7 @@ function onLine<T extends Pt>(line: [number, number][], things: T[], width: numb
 }
 const HK = ['camera', 'bump', 'signal', 'cctv']; const hazard: { k: string; x: number; y: number }[] = [];
 const api: Record<string, (...a: any[]) => any> = {
+  plant,
   cats: (c: string[]) => { cats = c; areaCat = c.indexOf('area'); streetCat = c.indexOf('street'); gateCat = c.indexOf('gate'); },
   graph: (i: number, b: ArrayBuffer) => { const p = X.alloc(b.byteLength); new Uint8Array(mem.buffer, p, b.byteLength).set(new Uint8Array(b)); if (X.load(i, p, b.byteLength)) throw new Error('graph'); },
   rows: (g: number, b: ArrayBuffer) => { addRows(g, b); if (given.some(p => p.kind !== 'add')) weave(); }, people: (l: Given[]) => { given = l; weave(); },

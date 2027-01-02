@@ -20,10 +20,11 @@ const blend = (a: Palette, b: Palette, t: number) => Object.fromEntries(Object.k
 export type Mode = 'auto' | 'day' | 'night';
 export function palette(mode: Mode, lon = 44.36, lat = 33.31, now = new Date()) {
   const s = sun(now, lon, lat);
-  if (mode === 'day') return { p: day, dark: false, sun: { ...s, alt: Math.max(s.alt, 35), az: s.alt > 5 ? s.az : 140 } };
-  if (mode === 'night') return { p: night, dark: true, sun: { ...s, alt: 40, az: 220 } };
+  if (mode === 'day') return { p: day, dark: false, lamp: 0, sun: { ...s, alt: Math.max(s.alt, 35), az: s.alt > 5 ? s.az : 140 } };
+  if (mode === 'night') return { p: night, dark: true, lamp: 1, sun: { ...s, alt: 40, az: 220 } };
   const low = s.rising ? dawn : dusk, a = s.alt;
   // text flips between light and dark, so blend only while both ends agree
   const p = a > 12 ? day : a > 5 ? (s.rising ? blend(dawn, day, (a - 5) / 7) : day) : a > -5 ? low : a > -9 && !s.rising ? blend(night, dusk, (a + 9) / 4) : night;
-  return { p, dark: hex(p.land)[1] < 128, sun: a > 0 ? s : { ...s, alt: 40, az: 220 } };
+  /** lamp: how much the city has switched its lights on, 0 day .. 1 night */
+  return { p, dark: hex(p.land)[1] < 128, lamp: a > 4 ? 0 : a < -5 ? 1 : Math.round((4 - a) / 9 * 20) / 20, sun: a > 0 ? s : { ...s, alt: 40, az: 220 } };
 }

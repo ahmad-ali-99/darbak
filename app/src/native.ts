@@ -13,11 +13,13 @@ interface Shell {
 }
 /** what newer APKs can do beyond a web page; older ones get the same pages without it */
 export const phone = native && Capacitor.isPluginAvailable('Phone') ? registerPlugin<Shell>('Phone') : null;
+/** the phone's own page for this app's permissions */
+export const openSettings = () => registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation').openSettings().catch(() => {});
 export function initNative() {
   if (!native) return; const BG = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
   setProvider((cb, err, mode) => {
     let id = '', off = false;
-    BG.addWatcher({ requestPermissions: true, stale: false, distanceFilter: mode === 'share' ? 15 : 0, ...(mode === 'nav' ? { backgroundTitle: 'دربك: الملاحة قيد التشغيل', backgroundMessage: 'تستمر الملاحة حتى مع إقفال الشاشة' } : mode === 'share' ? { backgroundTitle: 'دربك: تشارك موقعك', backgroundMessage: 'يراه من اخترتهم فقط. أوقفه من «العائلة والأصدقاء»' } : {}) }, (p, e) => { if (e) return err(e.code === 'NOT_AUTHORIZED'); if (p && !off) cb({ x: p.longitude, y: p.latitude, acc: p.accuracy, h: p.bearing, v: p.speed }); }).then(i => { id = i; if (off) BG.removeWatcher({ id }); }).catch(() => err(false));
+    BG.addWatcher({ requestPermissions: true, stale: false, distanceFilter: mode === 'share' ? 15 : 0, ...(mode === 'nav' ? { backgroundTitle: 'دربك: الملاحة قيد التشغيل', backgroundMessage: 'تستمر الملاحة حتى مع إقفال الشاشة' } : mode === 'share' ? { backgroundTitle: 'دربك: تشارك موقعك', backgroundMessage: 'يراه من اخترتهم فقط. أوقفه من «العائلة والأصدقاء»' } : {}) }, (p, e) => { if (e) return err(e.code === 'NOT_AUTHORIZED'); if (p && !off) cb({ x: p.longitude, y: p.latitude, acc: p.accuracy, h: p.bearing, v: p.speed, t: p.time }); }).then(i => { id = i; if (off) BG.removeWatcher({ id }); }).catch(() => err(false));
     return () => { off = true; if (id) BG.removeWatcher({ id }); };
   });
   if (phone) setSpeaker(t => { phone.say({ text: t }).catch(() => {}); }); else setSpeaker(t => { TextToSpeech.stop().catch(() => {}).then(() => TextToSpeech.speak({ text: t, lang: 'ar', rate: 1, category: 'playback' })).catch(() => {}); });

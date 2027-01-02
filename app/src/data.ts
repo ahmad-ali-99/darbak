@@ -50,16 +50,15 @@ class Blobbed implements Source {
 }
 const files = new Map<string, { s: Blobbed; p: PMTiles }>();
 function open(f: string) { let e = files.get(f); if (!e) { const s = new Blobbed(f); files.set(f, e = { s, p: new PMTiles(s) }); } return e.p; }
-export function initTiles() {
-  addProtocol('dk', async (req, ac) => {
-    const [k, z, x, y] = req.url.slice(5).split('/'), Z = +z, X = +x, Y = +y; let f: string;
-    if (k === 't') f = 'terrain.pmtiles';
-    else if (Z < 12) f = 'tiles/base.pmtiles';
-    else { const s = Z - 12, r = regionName(own.get((X >> s) * 4096 + (Y >> s)) ?? -1); if (!r) return { data: null as any }; f = `tiles/${r.id}${k === 'b' ? '-b' : ''}.pmtiles`; }
-    const t = await open(f).getZxy(Z, X, Y, ac.signal).catch(e => { if (String(e?.message).includes('404')) return undefined; throw e; });
-    return { data: (t?.data ?? null) as any };
-  });
+/** one tile of the map: v streets and land, b buildings, t heights */
+export async function tile(k: string, Z: number, X: number, Y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+  let f: string;
+  if (k === 't') f = 'terrain.pmtiles';
+  else if (Z < 12) f = 'tiles/base.pmtiles';
+  else { const s = Z - 12, r = regionName(own.get((X >> s) * 4096 + (Y >> s)) ?? -1); if (!r) return null; f = `tiles/${r.id}${k === 'b' ? '-b' : ''}.pmtiles`; }
+  const t = await open(f).getZxy(Z, X, Y, signal).catch(e => { if (String(e?.message).includes('404')) return undefined; throw e; }); return t?.data ?? null;
 }
+export function initTiles() { addProtocol('dk', async (req, ac) => { const [k, z, x, y] = req.url.slice(5).split('/'); return { data: await tile(k, +z, +x, +y, ac.signal) as any }; }); }
 /** Small files (roads, search): kept automatically after first use. */
 export async function blob(f: string): Promise<ArrayBuffer> {
   const c = await caches.open(CACHE).catch(() => null), u = url(f); let r = await c?.match(u);

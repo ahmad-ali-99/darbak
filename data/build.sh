@@ -11,4 +11,5 @@ for p in "${pids[@]}"; do wait "$p"; done
 G="$O/gj"; common=(-q -P -f -pk -pf -r1)
 "$TIP" "${common[@]}" -o "$O/map.mbtiles" -Z4 -z14 --drop-densest-as-needed -M 700000 --simplification=4 --no-tiny-polygon-reduction-at-maximum-zoom -L road:$G/roads.0.json -L water:$G/water.0.json -L land:$G/land.0.json -L poi:$G/poi.json -L label:$G/label.json -L border:$G/border.json -L outside:$G/outside.json
 [ "${3:-}" ] || "$TIP" "${common[@]}" -o "$O/bld.mbtiles" -Z14 -z14 -M 2000000 -l b --no-tiny-polygon-reduction $G/buildings.?.json
+[ "${3:-}" ] || $PY far.py
 $PY split.py map bld; $PY pack.py "$SITE" "$D"
