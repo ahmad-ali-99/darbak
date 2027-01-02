@@ -31,10 +31,13 @@ public final class Voice implements TextToSpeech.OnInitListener {
     /** the newest sentence replaces the one before: an old turn is worth nothing */
     public void say(String s) {
         if (engine == null || s == null || s.isEmpty()) return; if (arabic == null) { first = s; return; } if (!arabic) return;
-        if (Build.VERSION.SDK_INT >= 26) { if (ask == null) ask = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(HOW).build(); sound.requestAudioFocus(ask); }
+        loud();
         last = "d" + ++n; if (engine.speak(s, TextToSpeech.QUEUE_FLUSH, null, last) != TextToSpeech.SUCCESS) quiet();
     }
-    private void quiet() { if (Build.VERSION.SDK_INT >= 26 && ask != null) sound.abandonAudioFocusRequest(ask); }
+    private volatile boolean friend;
+    public void duck(boolean on) { friend = on; if (on) loud(); else if (engine == null || !engine.isSpeaking()) quiet(); }
+    private void loud() { if (Build.VERSION.SDK_INT >= 26) { if (ask == null) ask = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(HOW).build(); sound.requestAudioFocus(ask); } }
+    private void quiet() { if (!friend && Build.VERSION.SDK_INT >= 26 && ask != null) sound.abandonAudioFocusRequest(ask); }
     public void hush() { if (engine != null) engine.stop(); quiet(); }
     public void close() { hush(); if (engine != null) engine.shutdown(); engine = null; }
 }

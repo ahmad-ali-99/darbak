@@ -18,6 +18,7 @@ import { begin as senseSteps, feel, gait } from './gait';
 import * as acc from './account';
 import * as fr from './friends';
 import * as ppl from './people';
+import * as snd from './talk';
 import { read as readLink } from './link';
 import { CAT, KIND, count, hours, people, km, kmt, mins, road, speak, step, setSpeaker } from './say';
 
@@ -350,8 +351,8 @@ function navUI(open: unknown = false) {
   const T = (a: string, i: string, n: string, c = '') => `<button class="tool ${c}" data-a="${a}">${icon(i)}${n}</button>`, flip = tools ? 'less' : 'more';
   panel(`<div class="turn" aria-live="off"></div><div class="ahead" aria-label="أمامك على الطريق" ${tools ? 'hidden' : ''}></div><div class="dock"><div class="hz" hidden></div><div class="sheet home nv" data-v="${tools}${follow}">${follow ? '' : `<button class="btn go bk" data-a="re">${icon('locate')}العودة إلى موقعي</button>`}
   <div class="eta"><div class="sp">${DIAL}</div><button class="m" data-a="${flip}" aria-expanded="${tools}"><b></b><p></p></button>${onFoot ? '' : `<button class="al" data-a="rep" aria-label="إبلاغ">${icon('report')}<span>إبلاغ</span></button>`}<button class="up" data-a="${flip}" aria-label="${tools ? 'إخفاء الأدوات' : 'أدوات الرحلة'}">${icon(tools ? 'open' : 'less')}</button></div>
-  ${tools ? `<div class="ntools">${T('voice', S.voice ? 'voice' : 'mute', S.voice ? 'الصوت' : 'صامت', S.voice ? '' : 'off')}${onFoot ? '' : T('way', 'fuel', 'بالطريق')}${T('plan', 'edit', 'الوجهة')}${T('steps', 'layers', 'الخطوات')}</div><button class="btn warn" data-a="end">إنهاء الملاحة</button>` : ''}</div></div>`,
-    { end: () => stopNav(), more: () => navUI(true), less: () => navUI(), plan: tripPlan, way: () => onWay(), rep: reportSheet, steps: () => steps(track!.r), re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice) { phone?.hush().catch(() => {}); if ('speechSynthesis' in window) speechSynthesis.cancel(); } navUI(true); } }, 'nav'); tick();
+  ${tools ? `<div class="ntools">${T('voice', S.voice ? 'voice' : 'mute', S.voice ? 'الصوت' : 'صامت', S.voice ? '' : 'off')}${onFoot ? '' : T('way', 'fuel', 'بالطريق')}${T('plan', 'edit', 'الوجهة')}${fr.circles.size ? T('talk', 'mic', 'تحدّث') : T('steps', 'layers', 'الخطوات')}</div><button class="btn warn" data-a="end">إنهاء الملاحة</button>` : ''}</div></div>`,
+    { end: () => stopNav(), more: () => navUI(true), less: () => navUI(), plan: tripPlan, way: () => onWay(), rep: reportSheet, steps: () => steps(track!.r), talk: () => talkSheet(), re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice) { phone?.hush().catch(() => {}); if ('speechSynthesis' in window) speechSynthesis.cancel(); } navUI(true); } }, 'nav'); tick();
 }
 /** only the kilometre under the wheels is redrawn as we move; the rest of the route stays still.
  *  The road already driven (the real one, wrong turns included) stays behind us in a quieter colour. */
@@ -639,11 +640,45 @@ function enter() { page('لديّ رمز', `<label class="lb" for="gc">رمز ا
 function group(g: fr.Saved) { crewAt = g.code; const c = fr.circles.get(g.code), me0 = c?.you, boss = !!c?.open && c.owner === me0, ppl = [...c?.people.values() ?? []].sort((a, b) => +(b.id === me0) - +(a.id === me0) || +b.on - +a.on), again = () => crew(g.code);
   page(h(named0(g)), `<div class="crew"></div><div class="box"><div class="set"><div class="m">مشاركة موقعي<small>${!g.share ? 'لا يرون مكانك الآن' : g.until ? `تتوقف وحدها بعد ${mins((g.until - Date.now()) / 1000, true)}` : 'حتى توقفها أنت'}</small></div><button class="sw" role="switch" aria-checked="${g.share}" aria-label="مشاركة موقعي" data-a="shr"></button></div>${g.share ? spans(g) : ''}</div>
   <div class="box">${ppl.map(q => `<div class="pr"><button class="in2" data-a="see" data-i="${q.id}">${avatar(q.n, q.id === me0 ? S.prof.pic : fr.pics.get(q.f ?? ''), 42)}<span class="m"><b>${h(q.n)}${q.id === me0 ? ' (أنت)' : ''}</b><small>${q.id === me0 ? (g.share ? 'تشارك موقعك' : 'لا تشارك موقعك') : !q.on ? 'غير متصل' : !q.share ? 'لا يشارك موقعه' : q.p ? [me ? `${kmt(apart(me, { x: q.p[0], y: q.p[1] }))} منك` : '', q.p[3] > 4 ? `${q.p[3]} كم/س` : ''].filter(Boolean).join(' · ') : 'بانتظار الموقع'}</small></span></button>${gMore && boss && q.id !== me0 ? `<button class="tool" data-a="kick" data-i="${q.id}" aria-label="إزالة ${h(q.n)}">${icon('x')}إزالة</button>` : ''}</div>`).join('') || `<p>${c?.open ? '' : 'جارٍ الاتصال'}</p>`}</div>
-  <div class="acts"><button class="btn go" data-a="map">${icon('tmap')}على الخريطة</button><button class="btn" data-a="inv">${icon('share')}دعوة</button></div>
+  <div class="acts"><button class="btn go" data-a="talk">${icon('mic')}تحدّث معهم</button></div><div class="acts"><button class="btn" data-a="map">${icon('tmap')}على الخريطة</button><button class="btn" data-a="inv">${icon('share')}دعوة</button></div>
   ${gMore ? `<h3>خيارات المجموعة</h3><div class="box"><div class="set"><div class="m">رمز الدعوة<small>${c?.exp ? `تنتهي المجموعة بعد ${mins((c.exp - Date.now()) / 1000, true)}` : 'أعطه لمن تثق به فقط'}</small></div><bdi class="cd">${g.code}</bdi></div>${boss ? sw('door', 'السماح بأعضاء جدد', c!.lock ? 'مقفلة: الرمز وحده لا يكفي' : 'كل من لديه الرمز يستطيع الدخول', !c!.lock) : ''}</div><div class="acts"><button class="btn warn" data-a="quit">مغادرة المجموعة</button></div>` : '<button class="txt" data-a="gm">خيارات المجموعة</button>'}`,
-  { gm: () => { gMore = true; again(); }, inv: () => give('دربك', `انضم إلى مجموعتي في دربك. الرمز: ${g.code}`, link(g.code)), quit: () => toast('مغادرة المجموعة؟', ['مغادرة', () => { fr.leave(g.code); crew(); }], 7000), span: b => { c?.share(true, +b.dataset.m!); ping(); again(); }, shr: () => { if (c) { c.share(!c.g.share); if (c.g.share) ping(); again(); } },
+  { talk: () => talkSheet(g.code), gm: () => { gMore = true; again(); }, inv: () => give('دربك', `انضم إلى مجموعتي في دربك. الرمز: ${g.code}`, link(g.code)), quit: () => toast('مغادرة المجموعة؟', ['مغادرة', () => { fr.leave(g.code); crew(); }], 7000), span: b => { c?.share(true, +b.dataset.m!); ping(); again(); }, shr: () => { if (c) { c.share(!c.g.share); if (c.g.share) ping(); again(); } },
     door: () => c?.setLock(!c.lock), kick: b => { const q = c?.people.get(b.dataset.i!); if (q) toast(`إزالة ${q.n} من المجموعة؟`, ['إزالة', () => c!.kick(q.id)], 7000); }, see: b => { const q = c?.people.get(b.dataset.i!); if (q?.p && q.share) { home(); follow = false; fly({ center: [q.p[0], q.p[1]], zoom: 15.5 }); } }, map: () => showAll(g.code) }, () => crew());
 }
+// ---------- talking ----------
+/** one big button. Hold it and speak, or tap it once and tap again when done: a driver need not hold anything */
+let mine0: { c: fr.Circle; close?: () => void; early: ArrayBuffer[]; ok: boolean; over: boolean } | null = null, talkAt = '', talkT = 0, replay = 0, micOk = !native;
+const word = (t: string, c = '') => { const e = $('.ptt', ui); if (e) { e.className = `ptt ${c}`; $('p', e).textContent = t; } };
+const whoIs = (c: fr.Circle, id: string) => c.people.get(id)?.n ?? 'صديق', idle = (c: fr.Circle) => c.speaker && c.speaker !== c.you ? `${whoIs(c, c.speaker)} يتحدث` : !c.open ? 'جارٍ الاتصال' : c.listeners() ? `يسمعك الآن ${people(c.listeners())}` : 'لا أحد متصل الآن ليسمعك';
+function talkSheet(code = talkAt) {
+  const c = fr.circles.get(code) ?? [...fr.circles.values()][0]; if (!c) return crew(); talkAt = c.g.code; snd.ready(); const more = [...fr.circles.values()], back = () => { endTalk(); track ? navUI() : screen === 'over' && crewAt === c.g.code ? crew(crewAt) : home(); };
+  panel(`<div class="dock"><div class="sheet talk"><div class="hd"><div><h2>${h(named0(c.g))}</h2></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>${more.length > 1 ? `<div class="chips">${more.map(q => `<button class="chip" aria-pressed="${q === c}" data-a="to" data-k="${q.g.code}">${h(named0(q.g))}</button>`).join('')}</div>` : ''}
+  <div class="ptt"><button aria-label="اضغط وتحدّث">${icon('mic')}</button><p role="status">${h(idle(c))}</p></div>
+  <div class="acts">${c.heard?.d.length ? `<button class="btn" data-a="again">${icon('play')}إعادة آخر رسالة</button>` : ''}<button class="btn" data-a="ears" aria-pressed="${!!c.g.mute}">${icon(c.g.mute ? 'mute' : 'voice')}${c.g.mute ? 'الصوت مغلق' : 'أسمعهم'}</button></div></div></div>`,
+    { x: back, to: b => { endTalk(); talkSheet(b.dataset.k!); }, ears: () => { c.ears(!!c.g.mute); if (c.g.mute) snd.silence(); talkSheet(); }, again: () => { if (!c.speaker && c.heard) { snd.silence(); c.heard.d.forEach(snd.play); const ms = c.heard.d.length * 200 + 500; replay = Date.now() + ms; setTimeout(() => fr.on.change(), ms + 50); word(`رسالة ${whoIs(c, c.heard.id)} قبل ${mins((Date.now() - c.heard.at) / 1000, true)}`, 'hears'); } } }, 'over');
+  const b = $('.ptt button', ui); let down = 0;
+  b.onpointerdown = e => { e.preventDefault(); if (mine0) { down = 0; return endTalk(); } b.setPointerCapture(e.pointerId); down = performance.now(); beginTalk(c); }; b.onpointerup = () => { if (down && performance.now() - down > 450) endTalk(); down = 0; }; b.onpointercancel = () => { down = 0; endTalk(); }; b.oncontextmenu = e => e.preventDefault();
+  b.onclick = e => { if (e.detail === 0) mine0 ? endTalk() : beginTalk(c); }; // a keyboard or a screen reader
+}
+async function beginTalk(c: fr.Circle) {
+  if (!micOk) return word('يلزم تثبيت النسخة الجديدة من التطبيق لإرسال الصوت'); if (!c.open) return word('لا يوجد اتصال الآن'); if (c.speaker && c.speaker !== c.you) return word(`انتظر، ${whoIs(c, c.speaker)} يتحدث`, 'hears');
+  const m: NonNullable<typeof mine0> = mine0 = { c, early: [], ok: false, over: false }, t0 = performance.now(); snd.silence(); word('لحظة');
+  const may = await navigator.permissions?.query({ name: 'microphone' as any }).then(s => s.state, () => '') ?? '';
+  try {
+    const close = await snd.listen((b, loud) => { if (m.over) return; $('.ptt', ui)?.style.setProperty('--l', String(Math.min(1, loud * 2.2))); if (m.ok) c.sound(b); else m.early.push(b); }); if (m.over) return close(); m.close = close;
+    if (may === 'prompt' && performance.now() - t0 > 900) { endTalk(); return word('أصبح الميكروفون جاهزًا. اضغط وتحدّث'); } c.talk(true); // the question took the time meant for speaking
+  } catch (e: any) { if (mine0 === m) mine0 = null; m.over = true; word(e?.name === 'NotAllowedError' ? 'الميكروفون غير مسموح. فعّله من إعدادات الهاتف' : 'تعذّر تشغيل الميكروفون'); }
+}
+function endTalk() { const m = mine0; if (!m) return; mine0 = null; m.over = true; clearTimeout(talkT); m.close?.(); if (m.ok) { m.c.talk(false); snd.beep(false); } word(idle(m.c)); phone?.duck?.({ on: false }).catch(() => {}); }
+fr.on.talk = (c, id, going) => {
+  const here = !!$('.talk', ui) && talkAt === c.g.code;
+  if (id === c.you) { const m = mine0; if (going && !m) return c.talk(false); /* let go before the line was ours */ if (going && m && m.c === c && !m.ok) { m.ok = true; snd.beep(true); word('تحدّث الآن', 'speaks'); m.early.splice(0).forEach(b => c.sound(b)); talkT = window.setTimeout(endTalk, 30_000); } else if (!going && m?.ok && m.c === c) endTalk(); return; }
+  if (c.g.mute || CAR) return; phone?.duck?.({ on: going }).catch(() => {}); // the music comes back when they finish
+  if (here) { if (going) word(`${whoIs(c, id)} يتحدث`, 'hears'); else talkSheet(); } else if (going) toast(`${whoIs(c, id)} يتحدث${fr.circles.size > 1 ? ` في ${named0(c.g)}` : ''}`, ['الرد', () => talkSheet(c.g.code)], 9000);
+};
+fr.on.busy = (c, id) => { if (mine0?.c === c) { endTalk(); word(`انتظر، ${whoIs(c, id)} يتحدث`, 'hears'); } };
+fr.on.sound = (c, b) => { if (!c.g.mute && !CAR) snd.play(b); };
+addEventListener('pointerdown', () => { if (fr.circles.size && !snd.unlocked()) snd.ready(); }, { passive: true }); document.addEventListener('visibilitychange', () => { if (document.hidden) endTalk(); });
 /** tell the groups where we are right now, instead of at the next GPS fix */
 const ping = () => { if (me) fr.circles.forEach(c => c.pos(me!.x, me!.y, me!.h, me!.v)); else locate(); };
 function named() { const n = val('#gn') || S.prof.n; if (!n) { toast('اكتب اسمك أولًا'); return false; } S.prof.n = n.slice(0, 20); save(); return true; }
@@ -670,12 +705,14 @@ function drawPeople() {
   for (const [k, d] of dots) if (!live0.has(k)) { d.m.remove(); dots.delete(k); }
 }
 live.on.drivers = (room, l) => { for (const [k, v] of drivers) if (v.room === room) drivers.delete(k); for (const d of l) drivers.set(d[0], { room, d }); drawPeople(); };
-fr.on.change = () => { geo.sharing(fr.sharing().length > 0); drawPeople(); if (screen === 'over' && $('.crew', ui) && !['INPUT'].includes(document.activeElement?.tagName ?? '')) crew(crewAt); else $('#tabs [data-t=crew]')?.classList.toggle('busy', fr.sharing().length > 0); };
+/** a page redrawn between finger down and finger up would swallow the press: wait for the finger */
+let finger = false, owed = false; addEventListener('pointerdown', () => { finger = true; }, true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, () => { finger = false; if (owed) setTimeout(() => { if (finger) return; owed = false; fr.on.change(); }, 80); }, true);
+fr.on.change = () => { geo.sharing(fr.sharing().length > 0); drawPeople(); if ($('.talk', ui) && !mine0) { const c = fr.circles.get(talkAt); if (c && !c.speaker && Date.now() > replay) word(idle(c)); } if (screen === 'over' && $('.crew', ui) && !['INPUT'].includes(document.activeElement?.tagName ?? '')) { if (finger) owed = true; else crew(crewAt); } else $('#tabs [data-t=crew]')?.classList.toggle('busy', fr.sharing().length > 0); };
 fr.on.ready = () => { if (me && fr.sharing().length) ping(); else if (fr.sharing().length && !me) geo.start(onFix, () => {}); };
 setInterval(() => { if (me && Date.now() - me.at < 120_000) fr.circles.forEach(c => c.pos(me!.x, me!.y, me!.h, me!.v)); }, 30000);
 fr.on.joined = (c, q) => toast(`انضم ${q.n} إلى ${c.g.name || 'المجموعة'}`);
 fr.on.timeup = c => toast(`انتهت مدة مشاركة موقعك مع ${c.g.name || 'المجموعة'}`);
-setInterval(() => { drawPeople(); if (screen === 'over' && $('.crew', ui) && S.groups.some(g => g.until) && document.activeElement?.tagName !== 'INPUT') crew(crewAt); }, 30000);
+setInterval(() => { drawPeople(); if (screen === 'over' && $('.crew', ui) && S.groups.some(g => g.until) && document.activeElement?.tagName !== 'INPUT' && !finger) crew(crewAt); }, 30000);
 fr.on.over = (c, why) => toast(why === 'locked' ? `${c.g.name || 'المجموعة'} مقفلة أمام الأعضاء الجدد` : why === 'kicked' ? `تمت إزالتك من ${c.g.name || 'المجموعة'}` : `انتهت ${c.g.name || 'المجموعة'}`);
 // a friend on the same trip who was driving and has now stood still for three minutes
 fr.on.moved = (c, q, n) => { if (c.g.kind !== 'trip' || !n || q.id === c.you) return; const k = c.g.code + q.id, s = quiet.get(k) ?? { since: 0, moved: false, told: false }; if (n[3] > 15) { s.moved = true; s.since = 0; s.told = false; } else if (n[3] < 4) { s.since ||= Date.now(); if (s.moved && !s.told && Date.now() - s.since > 180_000) { s.told = true; const m = `توقّف ${q.n}${me ? ` على بعد ${kmt(Math.hypot((n[0] - me.x) * .84, n[1] - me.y) * 111195)} منك` : ''}`; toast(m, ['عرض', () => { follow = false; if (track) navUI(); fly({ center: [n[0], n[1]], zoom: 15.5 }); }], 9000); if (S.voice) speak(m); } } quiet.set(k, s); };
@@ -727,7 +764,7 @@ function alive(left = 10) {
 async function loadNear() { const p = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, r = regionAt(p.x, p.y); await graph().catch(() => {}); if (r) await graph(r).catch(() => {}); }
 async function boot() {
   // an Android page can open before its window has a size: measure again until there is one
-  if (!CAR) initNative(); let tries = 0; const measure = () => { fit(); if (canSize && !width0 && tries++ < 60) setTimeout(measure, 150); }; measure(); window.visualViewport?.addEventListener('resize', () => fit()); phone?.info().then(i => { if (i.unit !== unit) { unit = i.unit; localStorage.setItem('darbak-unit', unit ? '1' : '0'); fit(true); } }).catch(() => {}); initTiles(); setWorkerUrl(glWorker);
+  if (!CAR) initNative(); let tries = 0; const measure = () => { fit(); if (canSize && !width0 && tries++ < 60) setTimeout(measure, 150); }; measure(); window.visualViewport?.addEventListener('resize', () => fit()); phone?.info().then(i => { micOk = !!i.mic; if (i.unit !== unit) { unit = i.unit; localStorage.setItem('darbak-unit', unit ? '1' : '0'); fit(true); } }).catch(() => {}); initTiles(); setWorkerUrl(glWorker);
   // the first start needs the network once. It may come up a moment after we do: wait for it, and carry on by ourselves
   for (let k = 0; ; k++) try { await loadIndex(); $('#first')?.remove(); break; } catch { if (k === 2) { const e = document.createElement('div'); e.id = 'first'; e.innerHTML = '<div class="sheet full"><h2>يلزم الاتصال بالإنترنت عند أول استخدام</h2><p>اتصل بالإنترنت وافتح «دربك» مجددًا، وبعدها يعمل من دونه.</p><div class="acts"><button class="btn go">حاول مجددًا</button></div></div>'; $('button', e).onclick = () => location.reload(); document.body.append(e); } await new Promise(r => { const t = setTimeout(r, Math.min(8000, 700 * 2 ** k)); addEventListener('online', () => { clearTimeout(t); setTimeout(r, 300); }, { once: true }); }); }
   live.configure((await config()).live ?? import.meta.env.VITE_LIVE_URL);

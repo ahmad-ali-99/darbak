@@ -49,11 +49,13 @@ public class Phone extends Plugin {
         Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); if (b != null && !b.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) return true;
         return !p.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) && c.getResources().getConfiguration().smallestScreenWidthDp >= 400;
     }
-    @PluginMethod public void info(PluginCall call) { JSObject o = new JSObject(); o.put("unit", unit(getContext())); o.put("arabic", voice.arabic() == null ? org.json.JSONObject.NULL : voice.arabic()); call.resolve(o); }
+    @PluginMethod public void info(PluginCall call) { JSObject o = new JSObject(); o.put("unit", unit(getContext())); o.put("mic", true); o.put("arabic", voice.arabic() == null ? org.json.JSONObject.NULL : voice.arabic()); call.resolve(o); }
     /** the map is on the screen: the opening picture may leave */
     @PluginMethod public void up(PluginCall call) { MainActivity.shown = true; call.resolve(); }
 
     @PluginMethod public void say(PluginCall call) { voice.say(call.getString("text", "")); call.resolve(); }
+    /** a friend is speaking: the music goes down until they finish */
+    @PluginMethod public void duck(PluginCall call) { voice.duck(Boolean.TRUE.equals(call.getBoolean("on", false))); call.resolve(); }
     @PluginMethod public void hush(PluginCall call) { voice.hush(); call.resolve(); }
     /** the phone's page for adding a voice */
     @PluginMethod public void voices(PluginCall call) {
