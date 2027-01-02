@@ -34,6 +34,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="geo" />
                 <data android:scheme="google.navigation" />
+                <!-- taxi and delivery apps hand their drivers over this way -->
+                <data android:scheme="waze" />
             </intent-filter>
 
             <!-- map links of other apps: Android offers us for them, or the person allows it under "Open by default" -->

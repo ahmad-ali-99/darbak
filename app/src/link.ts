@@ -18,6 +18,8 @@ export function read(text: string, near: { x: number; y: number }): Found {
     const [head, qs = ''] = s.replace(/^google\.navigation:(?:\/\/)?\??/i, 'geo:0,0?').replace(/^geo:(?:\/\/)?/i, '').split('?'), q = dec(/(?:^|&)q=([^&]*)/.exec(qs)?.[1] ?? ''), label = /\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*$/.exec(q)?.[1] ?? '';
     return pair(q) ?? pair(head.split(';')[0], label) ?? (q ? plus(q, near) ?? { q } : null);
   }
+  // what a taxi or delivery app sends its driver to
+  if (/^waze:/i.test(s)) { const P = new URLSearchParams(s.split('?')[1] ?? ''); return pair(P.get('ll') ?? P.get('to')?.replace(/^ll\./, ''), P.get('q') ?? '') ?? (P.get('q') ? { q: P.get('q')! } : null); }
   const url = /https?:\/\/[^\s<>"]+/i.exec(s)?.[0];
   if (url) {
     let u: URL; try { u = new URL(url); } catch { return null; } const h = u.hostname, P = u.searchParams, path = dec(u.pathname), before = s.slice(0, s.indexOf(url)).replace(/[\s:،,-]+$/, '').split('\n').map(v => v.trim()).filter(Boolean)[0] ?? '', name = before.length <= 80 ? before : '';
