@@ -155,7 +155,7 @@ function place1(k: Own, s: Spot) {
 }
 function liveTag() {
   const e = $('.live', ui); if (!e) return; const s = live.state(); e.classList.toggle('on', s === 'on');
-  const n = reports.size; html(e, `<i></i>${s === 'on' ? `${n ? count(n) + ' هنا' : 'مباشر'}` : s === 'off' ? 'دون بلاغات' : !navigator.onLine ? 'دون اتصال' : live.lastMsg ? `آخر تحديث منذ ${mins((Date.now() - live.lastMsg) / 1000, true)}` : 'جارٍ الاتصال'}`);
+  const n = seenN; html(e, `<i></i>${s === 'on' ? `${n ? count(n) + ' قربك' : 'مباشر'}` : s === 'off' ? 'دون بلاغات' : !navigator.onLine ? 'دون اتصال' : live.lastMsg ? `آخر تحديث منذ ${mins((Date.now() - live.lastMsg) / 1000, true)}` : 'جارٍ الاتصال'}`);
 }
 function locate() {
   wantLocate = true; follow = true; geo.start(onFix, denied => { if (denied) { follow = false; wantLocate = false; toast('الوصول إلى الموقع غير مسموح. فعّل إذن الموقع من الإعدادات'); } else if (!me) toast('لم تصل إشارة GPS بعد. انتقل إلى مكان مكشوف'); });
@@ -321,7 +321,7 @@ function steps(r: Route) { panel(`<div class="sheet full"><div class="hd"><div><
 let track: Track | null = null, off = 0, said = new Set<string>(), shown = 0, raf = 0, lastFrame = 0, bear = 0, busy = false, lock: any = null, limit = 0, asked = 0, haz: { k: string; s: number }[] = [], warned = new Set<string>(), over = 0, stray = 0, turned = 0, trip = { t0: 0, m: 0, max: 0, last: null as geo.Fix | null };
 const lookAhead = async () => { const t = track; if (!t) return; warned.clear(); haz = await call('hazardsOn', t.pts).catch(() => []); };
 async function begin() {
-  const r = routes[chosen]; if (!r || !me) return; track = new Track(r); onFoot = byFoot; byFoot = false; document.body.classList.toggle('onfoot', onFoot); document.body.classList.add('drive'); if (onFoot) { senseSteps(true); remark(); } routes = []; follow = true; off = 0; said.clear(); shown = 0; bear = track.at(5).b; trip = { t0: Date.now(), m: 0, max: 0, last: null }; over = 0; if (onFoot) haz = []; else lookAhead(); geo.navigating(true); S.going = { to: sel!, stops: [...stops], foot: onFoot, at: Date.now() }; save(); paint(); phone?.allow().catch(() => {}); voiceCheck();
+  const r = routes[chosen]; if (!r || !me) return; track = new Track(r); onFoot = byFoot; byFoot = false; document.body.classList.toggle('onfoot', onFoot); document.body.classList.add('drive'); if (onFoot) { senseSteps(true); remark(); } routes = []; follow = true; off = 0; said.clear(); shown = 0; bear = track.at(5).b; trip = { t0: Date.now(), m: 0, max: 0, last: null }; over = 0; if (onFoot) haz = []; else lookAhead(); geo.navigating(true); sight(); S.going = { to: sel!, stops: [...stops], foot: onFoot, at: Date.now() }; save(); paint(); phone?.allow().catch(() => {}); voiceCheck();
   if (S.share === null && live.enabled && !CAR && !onFoot) consent(); else navUI(); if (S.voice) speak(step(r.s[0], onFoot)); keepAwake(); drawNav(); chunk = -1; zoomTo = (onFoot ? 18.2 : 17.1) - higher(); trail = []; trailAt = 0; relief(); fly({ center: [me.x, me.y], zoom: zoomTo, bearing: bear, pitch: S.three ? 52 : 36, duration: 2000 }); wake(); onFix(me);
 }
 function consent() {
@@ -492,7 +492,7 @@ function sense(f: geo.Fix, first: boolean) {
   } else { if (p && gap < 150) leaving = true; if (track && onFoot) { stopNav(); toast('توقفت ملاحة المشي لأنك تقود الآن'); } }
 }
 async function onFix(f: geo.Fix) {
-  const first = !me; me = f; if (!CAR) sense(f, first); fr.circles.forEach(c => c.pos(f.x, f.y, f.h, f.v));
+  const first = !me; me = f; if (!CAR) sense(f, first); sight(); fr.circles.forEach(c => c.pos(f.x, f.y, f.h, f.v));
   if (!track) { if (CAR || WIDE.matches) { if (f.v > 2 && f.acc < 40) call('match', f.x, f.y, f.h).then(m => { if (track) return; limit = m?.dist < 25 ? m.limit : 0; street = m?.dist < 25 ? road(m.name ?? '') : ''; cruise(); }).catch(() => {}); else cruise(); } drawAcc(); if (first && follow && wantLocate && screen === 'home') fly({ center: [f.x, f.y], zoom: 15.8, duration: 2000 }); wake(); if (first) { rooms(); loadNear(); } return; }
   if (trip.last && f.acc < 40) { const m = Math.hypot((f.x - trip.last.x) * Math.cos(f.y * Math.PI / 180), f.y - trip.last.y) * 111195; if (m > 4) { if (m < 500) trip.m += m; trip.last = f; } } else trip.last = f; if (f.acc < 25 && f.v < 70) trip.max = Math.max(trip.max, f.v);
   const t = track, d = t.project(f.x, f.y, f.h), bad = d > (onFoot ? Math.max(40, Math.min(f.acc * 1.6, 80)) : Math.max(32, Math.min(f.acc * 1.3, 70))); off = bad ? off + 1 : Math.min(off, 0);
@@ -522,13 +522,24 @@ async function effect(r: live.Report & { opp?: number }, on: boolean) { // a clo
   touched([r.key, r.opp ?? 0]);
 }
 function touched(keys: number[]) { if (track) { const t = track, k = new Set(keys); if (t.r.e.some((e, i) => k.has(e[0]) && (t.edgeAt[i + 1] ?? t.len) > t.s)) { clearTimeout(liveTimer); liveTimer = window.setTimeout(() => reroute('live'), 800); } } else if (screen === 'routes') { clearTimeout(liveTimer); liveTimer = window.setTimeout(async () => { if (screen !== 'routes' || !me || !sel) return; const s = sel, r = await route([me.x, me.y], [s.x, s.y], -1, byFoot ? 1 : 2, stops, byFoot).catch(() => null); if (r && screen === 'routes' && sel === s) { routes = r; chosen = Math.min(chosen, r.length - 1); showRoutes(false); } }, 1500); } }
+/** A report is on the map only when it matters to me: close by, ahead on my route, or in the direction I am moving. The rest stay known (routes avoid them) but out of sight */
+let seenN = 0; const ahead2 = new Set<string>();
+function sight() {
+  const t = track, at = t && startsAt(t); let n = 0;
+  for (const r of reports.values()) {
+    let on = false; if (me) { const d = apart(me, r), s = at?.get(r.key) ?? at?.get(r.opp ?? -1), was = ahead2.has(r.id), turn = Math.abs(((Math.atan2((r.x - me.x) * Math.cos(me.y * Math.PI / 180), r.y - me.y) * 180 / Math.PI - me.h + 540) % 360 + 360) % 360 - 180);
+      on = d < (was ? 650 : 500) || (s !== undefined ? s > t!.s - 30 && s - t!.s < 4000 : me.v > 1.5 && me.h >= 0 && d < (was ? 2800 : 2500) && turn < (was ? 40 : 30)); }
+    if (on) { ahead2.add(r.id); n++; } else ahead2.delete(r.id); r.m.getElement().classList.toggle('away', !on);
+  }
+  if (n !== seenN) { seenN = n; liveTag(); }
+}
 live.on.report = (r, fresh) => {
   reports.get(r.id)?.m.remove(); const e = document.createElement('button'); e.className = `rp ${r.up < 2 ? 'un' : ''} ${fresh ? 'new' : ''}`; e.style.setProperty('--c', RC[r.k]); e.innerHTML = icon(r.k); e.setAttribute('aria-label', KIND[r.k]); e.onclick = v => { v.stopPropagation(); showReport(r.id); };
-  reports.set(r.id, { ...r, room: roomAt(r.x, r.y), m: new Marker({ element: e, opacityWhenCovered: '1' }).setLngLat([r.x, r.y]).addTo(map) }); const mine = reports.get(r.id)!; liveTag();
+  reports.set(r.id, { ...r, room: roomAt(r.x, r.y), m: new Marker({ element: e, opacityWhenCovered: '1' }).setLngLat([r.x, r.y]).addTo(map) }); const mine = reports.get(r.id)!; sight(); liveTag();
   if (fresh && S.sound && me && Math.hypot((r.x - me.x) * .84, r.y - me.y) * 111195 < 2500) chime();
   effect(mine, true).then(() => { if (fresh && track) { const t = track, i = t.r.e.findIndex((q, j) => (q[0] === r.key || q[0] === mine.opp) && t.edgeAt[j] > t.s); if (i >= 0) { const m = `${KIND[r.k]} أمامك بعد ${kmt(t.edgeAt[i] - t.s)}`; toast(m); if (S.voice) speak(m); } } });
 };
-live.on.gone = id => { const r = reports.get(id); if (!r) return; r.m.remove(); reports.delete(id); effect(r, false); liveTag(); };
+live.on.gone = id => { const r = reports.get(id); if (!r) return; r.m.remove(); reports.delete(id); ahead2.delete(id); effect(r, false); sight(); liveTag(); };
 live.on.fade = room => { const ks = [...speedOf.keys()].filter(k => roomOf.get(k) === room); if (ks.length) live.on.speeds(ks.map(k => [k, -1, 0]), room); };
 live.on.reset = room => { for (const r of [...reports.values()]) if (r.room === room) live.on.gone(r.id); live.on.fade(room); };
 live.on.usual = l => { if (!l.length) return; for (const [k, v] of l) typical.set(k, Math.max(v, 3)); call('live', l.filter(q => !speedOf.has(q[0])).map(q => [q[0], Math.max(q[1], 3)])); touched(l.map(q => q[0])); };
