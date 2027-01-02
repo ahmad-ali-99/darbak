@@ -9,7 +9,7 @@ import { config, download, drop, has, index, initTiles, loadIndex, packFiles, re
 import { allPlaces, call, graph, route, type Hit, type Route } from './brain';
 import * as geo from './geo';
 import * as live from './live';
-import { S, lite, same, save, visited, type Spot } from './store';
+import { S, lite, same, save, soft, visited, type Spot } from './store';
 import { Track, cues, level } from './nav';
 import { Deco } from './deco';
 import { canLinks, follow as followSite, handed, initNative, native, openLinks, openSettings, phone } from './native';
@@ -108,7 +108,7 @@ const row = (o: { ic: string; c?: string; t: string; s?: string; d?: string; a: 
 const WIDE = matchMedia('(orientation: landscape) and (min-width: 600px) and (max-height: 640px)'), SIZES = [1, 1.18, 1.38], canSize = !CAR && (native ? !!phone : matchMedia('(pointer: coarse)').matches); // some car units say they have a mouse, so the app does not ask
 /** how much larger than laid out. In a car the shell has already done it, and says how much */
 let K = CAR ? +(new URLSearchParams(location.search).get('k') ?? 1) || 1 : 1, width0 = 0, unit = localStorage.getItem('darbak-unit') === '1';
-const ratio = () => Math.min(devicePixelRatio * (CAR ? 1 : K), lite() ? 1.5 : 2.5), names = () => CAR ? 1.12 : WIDE.matches && unit ? 1.08 : 1;
+const ratio = () => Math.min(devicePixelRatio * (CAR ? 1 : K), lite() ? 1.5 : soft() ? 1.75 : 2.5), names = () => CAR ? 1.12 : WIDE.matches && unit ? 1.08 : 1;
 /** larger writing must not mean a closer map: look from a little higher, so the same stretch of road stays in view */
 const higher = () => Math.log2(Math.max(1, K)) * .8;
 function fit(force = false) {
@@ -122,17 +122,24 @@ const tap0 = () => { phone?.tick({}).catch(() => {}); };
 // ---------- theme ----------
 let theme = { key: '', dark: false }, carDark: boolean | null = CAR && new URLSearchParams(location.search).has('dark') ? new URLSearchParams(location.search).get('dark') === '1' : null, later = false; // the car decides day or night on its own screen
 function paint(force = false) {
-  const c = map?.getCenter(), t = palette(carDark === null ? S.mode : carDark ? 'night' : 'day', c?.lng, c?.lat), key = JSON.stringify(t.p) + t.lamp + S.three + lite() + !!track + names(); document.documentElement.classList.toggle('dark', t.dark); bars(t.dark);
+  const c = map?.getCenter(), t = palette(carDark === null ? S.mode : carDark ? 'night' : 'day', c?.lng, c?.lat), key = JSON.stringify(t.p) + t.lamp + S.three + lite() + soft() + !!track + names(); document.documentElement.classList.toggle('dark', t.dark); bars(t.dark);
   if (!force && key === theme.key) return; if (map && !map.style?._loaded) { if (!later) { later = true; map.once('style.load', () => { later = false; paint(); }); } return; } // the first style is still on its way
   const flip = t.dark !== theme.dark; theme = { key, dark: t.dark };
-  const st = makeStyle(t.p, t.sun, { three: S.three && !lite(), lite: lite(), dark: t.dark, lamp: t.lamp, k: names(), nav: !!track, data: kept });
+  const st = makeStyle(t.p, t.sun, { three: S.three && !lite(), lite: lite(), soft: soft(), dark: t.dark, lamp: t.lamp, k: names(), nav: !!track, data: kept });
   const L = t.lamp, V = (a: string, b: string) => [1, 3, 5].map(i => (parseInt(a.slice(i, i + 2), 16) * (1 - L) + parseInt(b.slice(i, i + 2), 16) * L) / 255);
   deco.lamp = L; deco.colors.set([...V('#5f9a52', '#1d4a3a'), ...V('#86b45f', '#2a5b42'), ...V('#8a7256', '#3a3436'), ...V('#8e9aa0', '#46566e'), 1, .9, .7, 1, .62, .28]);
   if (!map) return st; if (flip) for (const i of map.listImages()) map.removeImage(i); map.setStyle(st, { diff: true }); terrainOn = null; map.once('styledata', () => { relief(); plantAll(); }); return st;
 }
+/** Phones differ. While the map moves its pictures are timed; when they come slowly for a while, the map gives up its finest things, and then the third dimension. A choice made by hand in the settings is never touched */
+let beatAt = 0, beating = false, beats: number[] = [], strikes = 0;
+function pulse() {
+  const t = performance.now(), d = t - beatAt, on = map.isMoving() || follow && !!me && me.v > 2, both = on && beating; beatAt = t; beating = on; if (!both || d > 3000 || t < 7000 || document.hidden || S.lite !== null || S.q > 1 || lite()) return; /* the pauses between movements do not count */
+  beats.push(d); const sum = beats.reduce((a, b) => a + b, 0), crawl = sum / beats.length > 200; if (beats.length < 4 || sum < (crawl ? 1600 : 2500)) return; const m = [...beats].sort((a, b) => a - b)[beats.length >> 1]; beats = []; strikes = m > 200 ? 2 : m > 48 ? strikes + 1 : 0; if (strikes < 2) return;
+  strikes = 0; S.q++; S.qAt = Date.now(); save(); map.setPixelRatio(ratio()); paint(true); plantAll();
+}
 /** trees and lamps: they stand in front of or behind the houses, and under every name */
 const deco = new Deco(async (x, y) => { const [v, b] = await Promise.all([mapTile('v', 14, x, y), mapTile('b', 14, x, y).catch(() => null)]); return v ? call('plant', v, x, y, b) : null; });
-function plantAll() { if (lite()) { if (map.getLayer('deco')) map.removeLayer('deco'); return; } if (!map.getLayer('deco') && map.getLayer('road-n')) map.addLayer(deco, 'road-n'); }
+function plantAll() { if (soft()) { if (map.getLayer('deco')) map.removeLayer('deco'); return; } if (!map.getLayer('deco') && map.getLayer('road-n')) map.addLayer(deco, 'road-n'); }
 /** clock and battery of the phone stay readable on our colours */
 let barsAre: boolean | null = null; function bars(dark: boolean) { if (!native || CAR || barsAre === dark) return; barsAre = dark; (window as any).Capacitor?.Plugins?.SystemBars?.setStyle?.({ style: dark ? 'DARK' : 'LIGHT' })?.catch?.(() => {}); }
 function redraw() { drawHaz(); drawRoutes(); drawTraffic(); drawAcc(); relief(); }
@@ -938,6 +945,7 @@ async function boot() {
   const m = /#p=([\d.]+),([\d.]+),?(.*)/.exec(location.hash), v = S.view ?? [44.387, 33.312, 13.6];
   const st = paint(true)!; map = new GL({ container: 'map', style: st, center: m ? [+m[2], +m[1]] : [v[0], v[1]], zoom: m ? 15.5 : v[2], pitch: S.three && !lite() ? 48 : 0, maxPitch: 70, minZoom: 5, maxZoom: 19.5, maxBounds: [[36.5, 27.6], [51, 39.2]], attributionControl: false, pixelRatio: ratio(), fadeDuration: 320, canvasContextAttributes: { antialias: !lite() } as any });
   (window as any).__map = map; (window as any).__deco = deco; (window as any).__at = () => pos && { ...pos, v: speed }; (window as any).__felt = geo.felt;
+  map.on('render', pulse);
   map.setMissingStyleImageResolver(id => { if (map.hasImage(id)) return; const [k, n] = id === 'arrow' || id === 'tuft' || id === 'flow' || id === 'tip' || id === 'tipc' ? [id, ''] as const : id.startsWith('h-') ? ['haz', id.slice(2)] as const : ['cat', id.slice(2)] as const; map.addImage(id, sprite(k, n, theme.dark), { pixelRatio: 2 }); });
   // pins shrink as you zoom out (a small dot over a whole governorate) and never grow past their full size
   let size = ''; const shrink = () => { const z = map.getZoom(), k = z >= 14 ? 1 : z <= 7 ? .28 : .28 + (z - 7) / 7 * .72, v = (Math.round(k * 20) / 20).toFixed(2); if (v + (z < 12.5) === size) return; size = v + (z < 12.5); const c = map.getContainer(); c.style.setProperty('--ms', v); c.classList.toggle('far', k < .62); c.classList.toggle('high', z < 12.5); }; map.on('zoom', shrink); shrink();
