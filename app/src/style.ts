@@ -72,6 +72,7 @@ export function makeStyle(p: Palette, sun: { alt: number; az: number }, o: { thr
       { id: 'route', type: 'line', source: 'route', filter: ['match', ['get', 'k'], ['main', 'seg'], true, false], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'l'], 1, '#ffb020', 2, '#f2503b', 3, '#8f1230', '#12c2cc'], 'line-width': W(6, 4, 14, 8, 18, 20) } },
       { id: 'near', type: 'line', source: 'near', filter: ['match', ['get', 'k'], ['main', 'seg'], true, false], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'l'], 1, '#ffb020', 2, '#f2503b', 3, '#8f1230', '#12c2cc'], 'line-width': W(6, 4, 14, 8, 18, 20) } },
       { id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#12c2cc', 'fill-opacity': .14 } },
+      { id: 'ads-g', type: 'line', source: 'ads', minzoom: 15, layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': W(15, 6, 17, 22, 19, 60), 'line-blur': W(15, 5, 17, 18, 19, 50), 'line-opacity': .6 } },
       o.three
         ? { id: 'bld', type: 'fill-extrusion', source: 'b', 'source-layer': 'b', minzoom: 14.6, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 0, p.bld, 14, p.bld, 60, p.roof], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.6, 0, 15.6, ['get', 'h']], 'fill-extrusion-opacity': .92, 'fill-extrusion-vertical-gradient': true } }
         : { id: 'bld', type: 'fill', source: 'b', 'source-layer': 'b', minzoom: 15, paint: { 'fill-color': p.bld, 'fill-opacity': .8 } },

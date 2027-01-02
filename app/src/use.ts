@@ -3,7 +3,7 @@
 import { post, mine } from './account';
 import { S } from './store';
 import { native } from './native';
-export interface Ad { id: string; b: boolean; near: boolean; t: string; s: string; col: string; logo: string; ph: string; url: string; x: number; y: number; r: number; from: number; to: number; poly: [number, number][]; h: number }
+export interface Ad { id: string; b: boolean; near: boolean; t: string; s: string; col: string; logo: string; ph: string; url: string; x: number; y: number; r: number; from: number; to: number; poly: [number, number][]; h: number; m?: string; /** kind of business */ k?: string }
 interface Box { id: string; at: number; ev: Record<string, number>; ad: Record<string, number[]>; /** advert -> day it was last counted as seen */ saw: Record<string, number>; k: string; ads: Ad[] }
 const KEY = 'darbak-use', B: Box = { id: '', at: 0, ev: {}, ad: {}, saw: {}, k: '', ads: [], ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }, keep = () => { try { localStorage.setItem(KEY, JSON.stringify(B)); } catch { /* private mode */ } };
 const day = () => Math.floor((Date.now() + 3 * 3600_000) / 86400_000);

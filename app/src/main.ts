@@ -20,6 +20,8 @@ import * as fr from './friends';
 import * as ppl from './people';
 import * as snd from './talk';
 import * as use from './use';
+import { logoOf, shape, stand, tint } from './adlook';
+import { KINDS as BIZ, figure } from './solid';
 import { read as readLink } from './link';
 import { CAT, KIND, count, hours, people, km, kmt, mins, road, speak, step, setSpeaker } from './say';
 
@@ -526,26 +528,39 @@ const reports = new Map<string, live.Report & { room: string; m: Marker; opp?: n
 const reportsOn = (r: Route) => { const k = new Set(r.e.map(e => e[0])); return [...reports.values()].filter(q => k.has(q.key) || k.has(q.opp ?? 0)).length; };
 // ---------- adverts ----------
 /** a building in its owner's colours with a sign above it, and a quiet card for whoever passes by. Never on car screens, never with a sound, always marked */
-let adM: { a: use.Ad; m: Marker }[] = [], adAt = 0;
-const mark2 = (a: use.Ad) => a.logo ? `<img src="${h(a.logo)}" alt="">` : `<b>${h(a.t[0])}</b>`;
+let adM: { a: use.Ad; m: Marker; /** how far the colour has climbed the building, 0 to 1 */ k: number; on: boolean }[] = [], adAt = 0, climbing = 0;
 function drawAds() {
-  if (CAR) return; const l = use.ads().filter(a => a.b); put('ads', l.map(a => ({ type: 'Feature', properties: { c: a.col, h: a.h + .6 }, geometry: { type: 'Polygon', coordinates: [a.poly] } }))); adM.forEach(q => q.m.remove());
-  adM = l.map(a => { const e = document.createElement('button'); e.className = 'adm'; e.style.setProperty('--c', a.col); e.setAttribute('aria-label', `إعلان: ${a.t}`); e.innerHTML = `<span>${mark2(a)}</span>`; e.onclick = ev => { ev.stopPropagation(); if (!track && screen !== 'over') openAd(a); }; return { a, m: new Marker({ element: e, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([a.x, a.y]).addTo(map) }; }); liftAds();
+  if (CAR) return; const had = new Map(adM.map(q => [q.a.id, q.k])); adM.forEach(q => q.m.remove());
+  adM = use.ads().filter(a => a.b).map(a => { const e = document.createElement('button'); e.className = 'adm off'; stand(e, a, false); e.setAttribute('aria-label', `إعلان: ${a.t}`); e.onclick = ev => { ev.stopPropagation(); if (!track && screen !== 'over') openAd(a); }; return { a, k: had.get(a.id) ?? 0, on: false, m: new Marker({ element: e, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([a.x, a.y]).addTo(map) }; }); colour(); liftAds();
 }
-/** the sign stands on the roof, whatever the tilt */
-function liftAds() { if (!adM.length) return; const z = map.getZoom(), up = S.three && !lite() ? Math.sin(map.getPitch() * Math.PI / 180) * Math.min(1, Math.max(0, z - 14.6)) / (40075016 * Math.cos(map.getCenter().lat * Math.PI / 180) / 512 / 2 ** z) : 0, b = map.getBounds(); for (const { a, m } of adM) { m.setOffset([0, -a.h * up]); const on = z > 15.2; m.getElement().classList.toggle('off', !on); if (on && !document.hidden && b.contains([a.x, a.y])) use.adHit(a.id, 0); } }
+const colour = () => put('ads', adM.filter(q => q.k > 0).map(q => shape(q.a, q.k)));
+/** the first time a building comes into view its colour climbs from the ground to the roof */
+function climb() { const t0 = performance.now(); cancelAnimationFrame(climbing); const from = new Map(adM.map(q => [q.a.id, q.k])), go = (t: number) => { const p = still.matches ? 1 : Math.min(1, (t - t0) / 1100), e = 1 - (1 - p) ** 3; for (const q of adM) if (q.on) q.k = Math.max(q.k, (from.get(q.a.id) ?? 0) + (1 - (from.get(q.a.id) ?? 0)) * e); colour(); if (p < 1) climbing = requestAnimationFrame(go); }; climbing = requestAnimationFrame(go); }
+/** the bubble stands on the roof, whatever the tilt. Words only where there is room, and never while navigating: then it is just the logo */
+function liftAds() {
+  if (!adM.length) return; const z = map.getZoom(), up = S.three && !lite() ? Math.sin(map.getPitch() * Math.PI / 180) * Math.min(1, Math.max(0, z - 14.6)) / (40075016 * Math.cos(map.getCenter().lat * Math.PI / 180) / 512 / 2 ** z) : 0, b = map.getBounds(), c = map.project(map.getCenter()), open: { x: number; y: number }[] = []; let fresh = false;
+  for (const { q, p } of adM.map(q => ({ q, p: map.project([q.a.x, q.a.y]) })).sort((i, j) => Math.hypot(i.p.x - c.x, i.p.y - c.y) - Math.hypot(j.p.x - c.x, j.p.y - c.y))) {
+    const on = z > 14.9 && b.contains([q.a.x, q.a.y]), y = p.y - q.a.h * up, full = on && z > 15.4 && !track && open.length < 3 && !open.some(o => Math.abs(o.x - p.x) < 235 && Math.abs(o.y - y) < 185); if (full) open.push({ x: p.x, y }); q.m.setOffset([0, -q.a.h * up]); const e = q.m.getElement(); e.classList.toggle('off', !on); e.classList.toggle('mini', !full); e.style.zIndex = full ? '2' : '1';
+    q.on = on; if (on) { if (!$('.sol', e)) e.append(figure(q.a, 92, !lite())); // drawn only once its building is in view
+       if (q.k < 1) fresh = true; if (!document.hidden) use.adHit(q.a.id, 0); }
+  } if (fresh && !adRise) { adRise = true; climb(); setTimeout(() => { adRise = false; }, 1200); }
+}
+let adRise = false;
+/** its bubble is already in plain sight: no second card */
+const spoken = (id: string) => { const q = adM.find(o => o.a.id === id); if (!q?.on || q.m.getElement().classList.contains('mini')) return false; const r = $('.bub', q.m.getElement()).getBoundingClientRect(); return r.left > 0 && r.right < innerWidth && r.top > 0 && r.bottom < innerHeight - dockH - 60; };
 function openAd(a: use.Ad) {
   use.adHit(a.id, 1); sel = null; follow = false; fly({ center: [a.x, a.y], zoom: Math.max(map.getZoom(), 16.6), duration: 900 }); const s: Spot = { n: a.t, x: a.x, y: a.y, sub: a.s, ph: a.ph || undefined };
-  panel(`<div class="dock"><div class="sheet"><div class="hd adh" style="--c:${a.col}"><span class="lg">${mark2(a)}</span><div><h2>${h(a.t)}</h2><p>${h(a.s)}</p><p class="tag">إعلان</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="acts"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button>${a.ph ? `<button class="tool" data-a="tel">${icon('phone')}<span>اتصال</span></button>` : ''}${a.url ? `<button class="tool" data-a="web">${icon('share')}<span>الصفحة</span></button>` : ''}</div></div></div>`,
+  panel(`<div class="dock"><div class="sheet"><div class="hd adh" style="--c:${a.col}"><span class="lg">${logoOf(a)}</span><div><h2>${h(a.t)}</h2><p>${h(a.s)}</p><p class="tag">إعلان${a.k && BIZ[a.k] && a.k !== 'other' ? ' · ' + BIZ[a.k][0] : ''}</p></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div><div class="acts"><button class="btn go" data-a="go">${icon('go')}الاتجاهات</button>${a.ph ? `<button class="tool" data-a="tel">${icon('phone')}<span>اتصال</span></button>` : ''}${a.url ? `<button class="tool" data-a="web">${icon('share')}<span>الصفحة</span></button>` : ''}</div></div></div>`,
     { x: home, go: () => { use.adHit(a.id, 2); sel = s; flag(s); plan(); }, tel: () => { use.adHit(a.id, 2); location.href = 'tel:' + a.ph; }, web: () => window.open(a.url, '_blank', 'noopener') }, 'place');
+  $('.adh .lg', ui).replaceWith(figure(a, 76));
 }
 /** passing by: one card at a time, ten minutes apart, each place once a day, and not near a turn or a warning */
 const offered: Record<string, number> = JSON.parse(sessionStorage.getItem('ads') ?? '{}');
 function passing() {
   if (CAR || !me || Date.now() - adAt < 600_000 || $('#ad') || !$('#warn').hidden || cur || inc || (screen !== 'home' && screen !== 'nav')) return; const t = track; if (t) { const n = t.next(); if (t.stepAt[n] - t.s < 250) return; }
-  const a = use.ads().filter(q => q.near && !offered[q.id]).map(q => ({ q, d: apart(me!, q) })).filter(o => o.d < o.q.r).sort((p, q) => p.d - q.d)[0]; if (!a) return; adAt = Date.now(); offered[a.q.id] = adAt; sessionStorage.setItem('ads', JSON.stringify(offered)); use.adHit(a.q.id, 0);
-  const e = document.createElement('div'); e.id = 'ad'; e.style.setProperty('--c', a.q.col); e.style.bottom = dockH + (document.body.classList.contains('tabs') ? $('#tabs').offsetHeight : 0) + 12 + 'px'; e.innerHTML = `<button class="in1"><span class="lg">${mark2(a.q)}</span><span class="m"><b>${h(a.q.t)}</b><small>${h(a.q.s)}</small></span><em>إعلان<br>${kmt(a.d)}</em></button><button class="cl" aria-label="إغلاق">${icon('x')}</button>`;
-  const off1 = () => e.remove(); ($('.cl', e) as HTMLElement).onclick = off1; ($('.in1', e) as HTMLElement).onclick = () => { off1(); if (!track) return openAd(a.q); use.adHit(a.q.id, 1); toast(a.q.t, ['إضافة محطة', () => { use.adHit(a.q.id, 2); addStop({ n: a.q.t, x: a.q.x, y: a.q.y }); }], 9000); }; document.body.append(e); setTimeout(off1, 12_000);
+  const a = use.ads().filter(q => q.near && !offered[q.id] && !spoken(q.id)).map(q => ({ q, d: apart(me!, q) })).filter(o => o.d < o.q.r).sort((p, q) => p.d - q.d)[0]; if (!a) return; adAt = Date.now(); offered[a.q.id] = adAt; sessionStorage.setItem('ads', JSON.stringify(offered)); use.adHit(a.q.id, 0);
+  const e = document.createElement('div'); e.id = 'ad'; tint(e, a.q.col); e.style.bottom = dockH + (document.body.classList.contains('tabs') ? $('#tabs').offsetHeight : 0) + 12 + 'px'; e.innerHTML = `<button class="in1"><span class="lg">${logoOf(a.q)}</span><span class="m"><b>${h(a.q.t)}</b><small>${h(a.q.s)}</small></span><em>إعلان<br>${kmt(a.d)}</em></button><button class="cl" aria-label="إغلاق">${icon('x')}</button>`;
+  const off1 = () => e.remove(); ($('.cl', e) as HTMLElement).onclick = off1; ($('.in1', e) as HTMLElement).onclick = () => { off1(); if (!track) return openAd(a.q); use.adHit(a.q.id, 1); toast(a.q.t, ['إضافة محطة', () => { use.adHit(a.q.id, 2); addStop({ n: a.q.t, x: a.q.x, y: a.q.y }); }], 9000); }; const f = figure(a.q, 84); f.classList.add('on2'); $('.lg', e).replaceWith(f); document.body.append(e); setTimeout(off1, 12_000);
 }
 const greet = () => { const c = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }; if (!CAR && !document.hidden) use.hello(regionAt(c.x, c.y)?.id ?? '', drawAds); };
 function rooms() { const c = map.getCenter(), ids = new Set([map.getZoom() > 7 ? regionAt(c.lng, c.lat)?.id : undefined, me ? regionAt(me.x, me.y)?.id : undefined]); ids.delete(undefined); live.watch([...ids] as string[]); }

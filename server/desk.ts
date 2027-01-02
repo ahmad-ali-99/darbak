@@ -1,9 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 /** The management desk: how many people use the app, who has an account, who may review, and the adverts.
  *  Use is counted by a random number each phone makes for itself. It is never stored beside a name, an address or a position. */
-export interface Ad { id: string; on: boolean; /** building: colours a building on the map; near: a card for whoever passes by */ b: boolean; near: boolean; t: string; s: string; col: string; logo: string; ph: string; url: string; x: number; y: number; g: string; r: number; from: number; to: number; poly: [number, number][]; h: number; made: number }
+export interface Ad { id: string; on: boolean; /** building: colours a building on the map; near: a card for whoever passes by */ b: boolean; near: boolean; t: string; s: string; col: string; logo: string; ph: string; url: string; x: number; y: number; g: string; r: number; from: number; to: number; poly: [number, number][]; h: number; /** the solid figure on its roof */ m: string; /** kind of business */ k: string; made: number }
 interface Day { o: number; dau: number; neu: number; acc: number; ev: Record<string, number>; gov: Record<string, number>; plat: Record<string, number>; ad: Record<string, number[]>; /** kept when the day is over */ w?: number; m?: number; x1?: number; x7?: number; x30?: number; wa?: number; ma?: number; an?: number; ac?: number }
-const DAY = 86400_000, EV = new Set(['open', 'nav', 'arrive', 'km', 'find', 'report', 'call', 'pack', 'share', 'place']), PL = new Set(['android', 'ios', 'web', 'site']);
+const NAME = /^[a-z]{2,12}$/, DAY = 86400_000, EV = new Set(['open', 'nav', 'arrive', 'km', 'find', 'report', 'call', 'pack', 'share', 'place']), PL = new Set(['android', 'ios', 'web', 'site']);
 /** days turn over at midnight in Baghdad */
 export const today = (t = Date.now()) => Math.floor((t + 3 * 3600_000) / DAY);
 const num = (v: unknown, a: number, b: number, d = NaN) => typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b ? v : d;
@@ -72,7 +72,7 @@ export class Desk extends DurableObject<unknown> {
     if (logo && !/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]{20,40000}$/.test(logo)) return { error: 'logo' }; if (url && !/^https:\/\/[^\s"'<>]+$/.test(url)) return { error: 'url' }; if (!old && this.list().length >= 500) return { error: 'wait' };
     const poly = Array.isArray(m.poly) ? m.poly.slice(0, 80).filter((p: any) => Array.isArray(p) && Math.abs(p[0] - x) < .01 && Math.abs(p[1] - y) < .01).map((p: any) => [+p[0].toFixed(6), +p[1].toFixed(6)]) : []; if (m.b && poly.length < 4) return { error: 'poly' };
     const from = num(m.from, 0, 1e14, 0), to = num(m.to, 0, 1e14, 0); if (!(to > from)) return { error: 'dates' };
-    const a: Ad = { id: old?.id ?? crypto.randomUUID().slice(0, 8), on: m.on !== false, b: !!m.b, near: !!m.near, t, s: text(m.s, 90), col: /^#[0-9a-f]{6}$/i.test(m.col) ? m.col : '#0a7f8c', logo, ph: text(m.ph, 20).replace(/[^+\d]/g, ''), url, x: +x.toFixed(6), y: +y.toFixed(6), g: m.g, r: Math.round(num(m.r, 50, 1500, 300)), from, to, poly, h: Math.round(num(m.h, 3, 500, 10)), made: old?.made ?? Date.now() };
+    const a: Ad = { id: old?.id ?? crypto.randomUUID().slice(0, 8), on: m.on !== false, b: !!m.b, near: !!m.near, t, s: text(m.s, 90), col: /^#[0-9a-f]{6}$/i.test(m.col) ? m.col : '#0a7f8c', logo, ph: text(m.ph, 20).replace(/[^+\d]/g, ''), url, x: +x.toFixed(6), y: +y.toFixed(6), g: m.g, r: Math.round(num(m.r, 50, 1500, 300)), from, to, poly, h: Math.round(num(m.h, 3, 500, 10)), m: NAME.test(m.m) ? m.m : 'coin', k: NAME.test(m.k) ? m.k : 'other', made: old?.made ?? Date.now() };
     this.q('INSERT OR REPLACE INTO a VALUES(?,?)', a.id, JSON.stringify(a)); this.bump(); return { id: a.id };
   }
   drop(id: string) { const a = this.list().find(q => q.id === id); this.q('DELETE FROM a WHERE id = ?', id); this.bump(); return a?.t ?? ''; }
