@@ -206,7 +206,7 @@ async function renew() {
   } catch { /* offline */ }
 }
 const beat = () => { if (document.hidden) return; if (Date.now() - lastLook > 58_000) look(); if (Date.now() - lastNew > 300_000) renew(); };
-setInterval(beat, 15_000); document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastLook = Math.min(lastLook, Date.now() - 59_000); beat(); } }); addEventListener('online', beat);
+setInterval(beat, 15_000); document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastLook = Math.min(lastLook, Date.now() - 59_000); beat(); } }); addEventListener('online', () => { if (me && !role) start(); else beat(); });
 async function start() { try { const r = await ask('me'); role = r.role; waiting = r.wait; } catch (e: any) { if (me) { app.innerHTML = `${empty('bump', h(e.message))}<div style="text-align:center"><button class="btn k">إعادة المحاولة</button></div>`; $('.btn').onclick = () => start(); } return; } go(role === 'owner' ? 'home' : 'review'); }
 navigator.serviceWorker?.register('./sw.js', { scope: './' }).catch(() => {});
 (async () => { if (location.search.startsWith('?v=')) history.replaceState(null, '', location.pathname + location.hash); renew(); base = ((await config()).live ?? 'https://darbak-live.darbak.workers.dev').replace(/\/$/, ''); await loadIndex().catch(() => {}); if (me && !location.hash.startsWith('#k=')) start(); else { me = null; sign(); } })();
