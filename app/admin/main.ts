@@ -75,10 +75,10 @@ async function mapIn(host: HTMLElement) {
 const pin = (x: number, y: number, c = '#d8323f', drag = false, e?: HTMLElement) => { const d = e ?? document.createElement('div'); if (!e) { d.innerHTML = '<div class="pinm"></div>'; (d.firstChild as HTMLElement).style.setProperty('--c', c); } const m = new Marker({ element: d, draggable: drag, anchor: 'bottom', opacityWhenCovered: '1' }).setLngLat([x, y]).addTo(map!); marks.push(m); return m; };
 // ---------- numbers ----------
 /** day, active, new, week, month, lost (day, week, month), signed-in today, week, month, opens, known, accounts */
-type Row = number[]; let span: 1 | 7 | 30 = 1, tables = new Set<string>(), S: any = null, L: any = null, timer = 0;
+type Row = number[]; let span: 1 | 7 | 30 = 1, tables = new Set<string>(), S: any = null, L: any = null;
 const SPAN = { 1: ['اليوم', 'أمس', 'يومي'], 7: ['آخر 7 أيام', 'الأسبوع السابق', 'أسبوعي'], 30: ['آخر 30 يومًا', 'الشهر السابق', 'شهري'] } as Record<number, string[]>, dayOf = (d: number) => new Date(d * 86400_000), short = (d: number) => `\u2066${dayOf(d).getUTCDate()}/${dayOf(d).getUTCMonth() + 1}\u2069`;
 const EVN: Record<string, string> = { nav: 'رحلات بدأت', arrive: 'رحلات اكتملت', km: 'كيلومترات مع دربك', find: 'عمليات بحث', report: 'بلاغات أُرسلت', call: 'مكالمات', pack: 'خرائط نُزّلت' }, PLN: Record<string, string> = { android: 'أندرويد', ios: 'آيفون (مثبّت)', web: 'موقع مثبّت', site: 'المتصفح' };
-async function stats(g: number) { if (!S) load('الإحصاءات'); [S, L] = await Promise.all([ask('stats'), ask('live')]); if (g !== gen) return; drawStats(); clearTimeout(timer); const again = async () => { if (tab !== 'home') return; if (!document.hidden) try { const n = await ask('live'); if (tab === 'home') { L = n; const e = $('.now'); if (e) e.outerHTML = nowBox(); } } catch { /* next time */ } timer = window.setTimeout(again, 60_000); }; timer = window.setTimeout(again, 60_000); }
+async function stats(g: number) { if (!S) load('الإحصاءات'); [S, L] = await Promise.all([ask('stats'), ask('live')]); if (g !== gen) return; drawStats(); }
 function nowBox() { const e = Object.entries(L.n as Record<string, number>).filter(q => q[1]).sort((a, b) => b[1] - a[1]), n = e.reduce((s, q) => s + q[1], 0); return `<section class="card now"><b>${N(n)}</b><div class="m"><div><i></i>متصلون الآن</div><div class="mut">${e.slice(0, 3).map(([k, v]) => `${h(gov(k))} ${N(v)}`).join(' · ') || 'لا أحد في هذه اللحظة'}</div></div></section>`; }
 /** up or down against the period before. Nothing is claimed while there is no full period to compare with */
 function delta(a: number, b: number | undefined, good = true) { if (b === undefined) return '<span>لا توجد فترة سابقة للمقارنة</span>'; if (!b) return a ? `<span>كان 0 ${SPAN[span][1]}</span>` : '<span>بلا تغيير</span>'; const e = (a - b) / b * 100, p = a && e < 0 ? Math.max(-99, Math.round(e)) : Math.round(e); return !p ? '<span>بلا تغيير</span>' : `<b class="${(p > 0) === good ? 'up' : 'dn'}">${p > 0 ? '▲' : '▼'} ${Math.abs(p)}%</b><span>عن ${SPAN[span][1]}</span>`; }
@@ -182,6 +182,31 @@ async function reports() {
 }
 async function inbox() { const g = ++gen; load('الملاحظات'); const l = (await ask('inbox')).l as [number, string, string][]; if (g !== gen) return; frame('الملاحظات', l.length ? `<div class="list">${l.map(([t, s, i]) => `<section class="card" style="margin:0"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${h(s)}</p><p class="mut" style="margin-top:8px">${ago(t)} · <bdi>${h(i)}</bdi></p></section>`).join('')}</div>` : empty('chat', 'لا توجد ملاحظات بعد'), () => go('more')); }
 async function log() { const g = ++gen; load('سجل الإدارة'); const l = (await ask('log')).l as [number, string, string][]; if (g !== gen) return; frame('سجل الإدارة', l.length ? `<section class="card"><table>${l.map(([t, w, s]) => `<tr><td>${h(s)}<div class="mut"><bdi>${h(w)}</bdi> · ${ago(t)}</div></td></tr>`).join('')}</table></section>` : empty('clock', 'لا توجد تغييرات بعد'), () => go('more')); }
+// ---------- keeps itself fresh ----------
+declare const __ID__: string; let lastLook = Date.now(), lastNew = 0;
+/** somebody is writing, choosing or deciding: nothing may move under their hand */
+const busy = () => !!$('dialog') || !!document.activeElement?.matches('input, select, textarea') || !!$('#ok') || !!$('[data-st]');
+/** every minute, and on coming back to the page: new numbers and lists, in place */
+async function look() {
+  if (!me || !role || document.hidden) return; lastLook = Date.now(); const g = gen;
+  try {
+    const r = await ask('me'), n = r.wait !== waiting; waiting = r.wait; badge(); if (g !== gen || busy() || TABS.find(q => q[0] === tab)![2] !== page) return; const y = scrollY;
+    if (tab === 'home') { const [a, b] = await Promise.all([ask('stats'), ask('live')]); if (g !== gen || busy()) return; S = a; L = b; if ($('.tip')) $('.now').outerHTML = nowBox(); else drawStats(); }
+    else if (tab === 'ads') await ads(g); else if (tab === 'people' && $$('.it').length <= 50) await people(g); else if (tab === 'review' && n) await review(g);
+    if (g === gen) scrollTo(0, y);
+  } catch { /* next time */ }
+}
+function badge() { const t = $('nav [data-t=review]'); if (!t) return; let u = $('u', t); if (!u) { u = document.createElement('u'); t.append(u); } u.hidden = !waiting; u.textContent = waiting > 99 ? '99+' : String(waiting); }
+/** a newer page was published: take it, but never in the middle of somebody's work */
+async function renew() {
+  lastNew = Date.now();
+  try {
+    const { id } = await (await fetch(`./version.json?x=${lastNew}`, { cache: 'no-store', signal: AbortSignal.timeout(9000) })).json(); if (!id || id === __ID__ || sessionStorage.getItem('tried') === id) return;
+    if (busy() || $('.code') || location.hash.startsWith('#k=')) { lastNew = Date.now() - 285_000; return; } sessionStorage.setItem('tried', id); location.replace('./?v=' + encodeURIComponent(id));
+  } catch { /* offline */ }
+}
+const beat = () => { if (document.hidden) return; if (Date.now() - lastLook > 58_000) look(); if (Date.now() - lastNew > 300_000) renew(); };
+setInterval(beat, 15_000); document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastLook = Math.min(lastLook, Date.now() - 59_000); beat(); } }); addEventListener('online', beat);
 async function start() { try { const r = await ask('me'); role = r.role; waiting = r.wait; } catch (e: any) { if (me) { app.innerHTML = `${empty('bump', h(e.message))}<div style="text-align:center"><button class="btn k">إعادة المحاولة</button></div>`; $('.btn').onclick = () => start(); } return; } go(role === 'owner' ? 'home' : 'review'); }
 navigator.serviceWorker?.register('./sw.js', { scope: './' }).catch(() => {});
-(async () => { base = ((await config()).live ?? 'https://darbak-live.darbak.workers.dev').replace(/\/$/, ''); await loadIndex().catch(() => {}); if (me && !location.hash.startsWith('#k=')) start(); else { me = null; sign(); } })();
+(async () => { if (location.search.startsWith('?v=')) history.replaceState(null, '', location.pathname + location.hash); renew(); base = ((await config()).live ?? 'https://darbak-live.darbak.workers.dev').replace(/\/$/, ''); await loadIndex().catch(() => {}); if (me && !location.hash.startsWith('#k=')) start(); else { me = null; sign(); } })();
