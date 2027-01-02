@@ -98,6 +98,8 @@
         <!-- the location service is ours alone: no other app may start or bind it -->
         <service android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService" android:exported="false" android:foregroundServiceType="location" tools:replace="android:exported" />
 
+        <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />
+
         <!-- Android Auto -->
         <service android:name=".car.DarbakCarService" android:exported="true" android:foregroundServiceType="location">
             <intent-filter>
@@ -132,7 +134,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- talking to your own groups, only while the button is pressed -->
+    <!-- calls inside your own groups -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

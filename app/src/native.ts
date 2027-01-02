@@ -8,7 +8,7 @@ import { SITE } from './data';
 export const native = Capacitor.isNativePlatform();
 interface Shell {
   /** unit: a screen built into a car. arabic: null = not known yet */
-  info(): Promise<{ unit: boolean; arabic: boolean | null; /** may use the microphone */ mic?: boolean }>; duck(o: { on: boolean }): Promise<void>; up(): Promise<void>; say(o: { text: string }): Promise<void>; hush(): Promise<void>; voices(): Promise<void>; hear(): Promise<{ text: string }>;
+  info(): Promise<{ unit: boolean; arabic: boolean | null; /** may use the microphone */ mic?: boolean; calls?: boolean }>; duck(o: { on: boolean }): Promise<void>; /** state: '' none, 'ring' somebody calls while we are out of sight, 'live' talking */ call?(o: { state: '' | 'ring' | 'live'; name?: string }): Promise<void>; up(): Promise<void>; say(o: { text: string }): Promise<void>; hush(): Promise<void>; voices(): Promise<void>; hear(): Promise<{ text: string }>;
   awake(o: { on: boolean }): Promise<void>; tick(o: object): Promise<void>; allow(): Promise<void>; trip(o: { on: boolean; title?: string; text?: string; icon?: string; short?: string; at?: number }): Promise<void>; addListener(e: 'act', f: (o: { a: string }) => void): Promise<unknown>;
 }
 /** what newer APKs can do beyond a web page; older ones get the same pages without it */

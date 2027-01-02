@@ -9,7 +9,8 @@
 Collected or passed on only for app functionality, all of it optional, encrypted in transit, deletion offered, never sold and never used for ads:
 - Precise and approximate location: road reports, traffic speed, sharing with chosen groups (positions are not stored).
 - Name (shown in groups), user ID (username), photo (group picture).
-- Voice: live push-to-talk inside chosen groups, passed on in real time and never stored (ephemeral).
+- Voice: calls inside chosen groups, passed on in real time and never stored (ephemeral).
+- Foreground service, microphone: a call the person started or answered goes on with the screen off; shown in a notification with a hang-up button.
 - Other user content: suggested places, feedback.
 Kept on the phone only: search, routes, parked car, steps. Saved places are synced end-to-end encrypted.
 

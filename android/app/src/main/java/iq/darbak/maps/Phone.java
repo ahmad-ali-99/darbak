@@ -33,7 +33,7 @@ import java.util.ArrayList;
 @CapacitorPlugin(name = "Phone", permissions = @Permission(alias = "notes", strings = { "android.permission.POST_NOTIFICATIONS" }))
 public class Phone extends Plugin {
     /** the notice of the location service: while navigating, the next turn is written into it */
-    private static final int TRIP = 28351; private static final String CH = "trip", ACT = "iq.darbak.maps.ACT";
+    private static final int TRIP = 28351; private static final String CH = "trip", RING = "ring"; static final String ACT = "iq.darbak.maps.ACT";
     private Voice voice;
     private final BroadcastReceiver acts = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { JSObject o = new JSObject(); o.put("a", String.valueOf(i.getStringExtra("a"))); notifyListeners("act", o); } };
 
@@ -41,7 +41,7 @@ public class Phone extends Plugin {
         voice = new Voice(getContext()); ContextCompat.registerReceiver(getContext(), acts, new IntentFilter(ACT), ContextCompat.RECEIVER_NOT_EXPORTED);
         if (Build.VERSION.SDK_INT >= 26) { NotificationChannel c = new NotificationChannel(CH, "الملاحة", NotificationManager.IMPORTANCE_LOW); c.setShowBadge(false); getContext().getSystemService(NotificationManager.class).createNotificationChannel(c); }
     }
-    @Override protected void handleOnDestroy() { try { getContext().unregisterReceiver(acts); } catch (IllegalArgumentException e) { /* already gone */ } voice.close(); super.handleOnDestroy(); }
+    @Override protected void handleOnDestroy() { try { getContext().unregisterReceiver(acts); } catch (IllegalArgumentException e) { /* already gone */ } voice.close(); getContext().stopService(new Intent(getContext(), CallService.class)); super.handleOnDestroy(); }
 
     /** a screen bolted into a dashboard: it says so, or it has no battery, or it cannot feel being moved */
     static boolean unit(Context c) {
@@ -49,7 +49,7 @@ public class Phone extends Plugin {
         Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); if (b != null && !b.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) return true;
         return !p.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) && c.getResources().getConfiguration().smallestScreenWidthDp >= 400;
     }
-    @PluginMethod public void info(PluginCall call) { JSObject o = new JSObject(); o.put("unit", unit(getContext())); o.put("mic", true); o.put("arabic", voice.arabic() == null ? org.json.JSONObject.NULL : voice.arabic()); call.resolve(o); }
+    @PluginMethod public void info(PluginCall call) { JSObject o = new JSObject(); o.put("unit", unit(getContext())); o.put("mic", true); o.put("calls", true); o.put("arabic", voice.arabic() == null ? org.json.JSONObject.NULL : voice.arabic()); call.resolve(o); }
     /** the map is on the screen: the opening picture may leave */
     @PluginMethod public void up(PluginCall call) { MainActivity.shown = true; call.resolve(); }
 
@@ -84,6 +84,16 @@ public class Phone extends Plugin {
             case "keep-right": case "exit-right": return R.drawable.car_keep_right; case "keep-left": case "exit-left": return R.drawable.car_keep_left;
             case "uturn": return R.drawable.car_uturn; case "roundabout": return R.drawable.car_round; case "arrive": case "stop": return R.drawable.car_flag; default: return R.drawable.car_up;
         }
+    }
+    /** ring: somebody calls while the app is out of sight; live: talking; empty: over */
+    @PluginMethod public void call(PluginCall call) {
+        String state = call.getString("state", ""), name = call.getString("name", ""); Context c = getContext(); NotificationManager m = c.getSystemService(NotificationManager.class); call.resolve();
+        if (!state.equals("ring")) m.cancel(78); Intent talk = new Intent(c, CallService.class).putExtra("name", name);
+        if (state.equals("live")) { try { ContextCompat.startForegroundService(c, talk); } catch (Exception e) { android.util.Log.w("Darbak", "call service: " + e); } return; } if (state.isEmpty()) { c.stopService(talk); return; } if (!state.equals("ring")) return;
+        if (Build.VERSION.SDK_INT >= 26 && m.getNotificationChannel(RING) == null) { NotificationChannel n = new NotificationChannel(RING, "مكالمة واردة", NotificationManager.IMPORTANCE_HIGH); n.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()); n.enableVibration(true); n.setVibrationPattern(new long[] { 0, 700, 500, 700, 500 }); n.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC); m.createNotificationChannel(n); }
+        int now = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT; PendingIntent open = PendingIntent.getActivity(c, 7, new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), now), yes = PendingIntent.getActivity(c, 8, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("darbak:answer"), c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), now), no = PendingIntent.getBroadcast(c, 9, new Intent(ACT).setPackage(c.getPackageName()).putExtra("a", "decline"), now);
+        android.app.Notification n = new NotificationCompat.Builder(c, RING).setSmallIcon(R.drawable.ic_mark).setColor(0xFF1A9C5B).setContentTitle(name).setContentText("مكالمة صوتية في دربك").setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_CALL).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setTimeoutAfter(46_000).setContentIntent(open).addAction(0, "رد", yes).addAction(0, "رفض", no).build(); n.flags |= android.app.Notification.FLAG_INSISTENT;
+        try { m.notify(78, n); } catch (SecurityException e) { /* notifications are off */ }
     }
     @PluginMethod public void trip(PluginCall call) {
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false)); Context c = getContext(); ((MainActivity) getActivity()).driving(on); call.resolve(); if (!on) return;

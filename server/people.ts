@@ -56,11 +56,27 @@ export class Account extends KV<unknown> {
 /** A family or trip group. Where people are lives only on their open connection: never written down, gone when they leave. */
 interface Info { name: string; kind: 'family' | 'trip'; exp: number; owner: string; /** nobody new may join */ lock?: boolean }
 interface Member { id: string; n: string; l: number; /** short fingerprint of the photo, if any */ f?: string }
-interface Link { id: string; /** said hello and is on the list. Until then a connection hears nothing: nobody watches unseen */ in?: boolean; /** wants to hear voices */ ears?: boolean; share: boolean; /** sharing stops by itself at this time; 0 = until switched off */ u?: number; p?: [x: number, y: number, h: number, v: number, at: number] }
+interface Link { id: string; /** said hello and is on the list. Until then a connection hears nothing: nobody watches unseen */ in?: boolean; /** can be called now */ ears?: boolean; /** the call this phone is in, and its number in it */ c?: string; s?: number; share: boolean; /** sharing stops by itself at this time; 0 = until switched off */ u?: number; p?: [x: number, y: number, h: number, v: number, at: number] }
+/** from and to are member numbers; to may be everybody. live: when the second one answered, 0 while it rings */
+interface Call { c: string; from: string; to: string; at: number; live: number }
 export class Group extends KV<unknown> {
-  private msgs = new Limit(60, 60_000); private pieces = new Limit(420, 60_000);
-  /** who is speaking now. Voices pass through memory and are never written down */
-  private floor: { id: string; w: WebSocket; from: number; last: number } | null = null;
+  private msgs = new Limit(60, 60_000); private pieces = new Limit(900, 60_000); private rings = new Limit(12, 60_000);
+  /** calls going on: kept so that a nap while the phones ring forgets nothing. Who is in one lives on the connection; voices only pass through */
+  private calls() { return this.get<Call[]>('calls') ?? []; }
+  private inside(c: string) { return this.links().filter(q => q[1].c === c); }
+  private tell(c: Call, o: object) { const s = JSON.stringify(o); for (const [w, l] of this.links()) if (l.in && (c.to === 'all' || l.id === c.from || l.id === c.to)) try { w.send(s); } catch { /* closing */ } }
+  private news(c: Call) { this.tell(c, this.about(c)); }
+  private about(c: Call) { return { t: 'call', c: c.c, from: c.from, to: c.to, at: c.at, live: c.live, in: this.inside(c.c).map(q => [q[1].id, q[1].s]) }; }
+  private over(c: Call, why: string) { this.set('calls', this.calls().filter(q => q.c !== c.c)); for (const [w, l] of this.inside(c.c)) { delete l.c; w.serializeAttachment(l); } this.tell(c, { t: 'over', c: c.c, why }); }
+  private enter(w: WebSocket, l: Link, c: Call) {
+    for (const [q, o] of this.inside(c.c)) if (o.id === l.id && q !== w) { delete o.c; q.serializeAttachment(o); } const used = this.inside(c.c).map(q => q[1].s); let s = 0; while (used.includes(s)) s++; l.c = c.c; l.s = s; w.serializeAttachment(l);
+    if (!c.live && new Set(this.inside(c.c).map(q => q[1].id)).size > 1) { c.live = Date.now(); this.set('calls', this.calls().map(q => q.c === c.c ? c : q)); } this.news(c);
+  }
+  /** hung up, refused, or taken back. In a call of two that ends it for both */
+  private bye(w: WebSocket, l: Link, c: Call) {
+    const was = l.c === c.c; if (was) { delete l.c; w.serializeAttachment(l); } const left = new Set(this.inside(c.c).map(q => q[1].id)).size;
+    if (c.to !== 'all') return this.over(c, c.live ? 'end' : l.id === c.from ? 'missed' : 'no'); if (!was) return; if (left < (c.live ? 2 : 1)) return this.over(c, c.live ? 'end' : 'missed'); this.news(c);
+  }
   constructor(ctx: DurableObjectState, env: unknown) { super(ctx, env); ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); }
   async create(name: string, kind: 'family' | 'trip') { if (this.get('info')) return false; const exp = kind === 'trip' ? Date.now() + 86400_000 : 0; this.set('info', { name: text(name, 30), kind, exp, owner: '' } satisfies Info); await this.ctx.storage.setAlarm(exp || Date.now() + 86400_000 * 2); return true; }
   peek() { const i = this.info(); return i && { name: i.name, kind: i.kind, n: this.members().length, ...(i.lock ? { lock: true } : {}) }; }
@@ -79,32 +95,37 @@ export class Group extends KV<unknown> {
     if (d.length > (d.startsWith('{"t":"pic"') ? 30_000 : 1000)) return; const l = w.deserializeAttachment() as Link, now = Date.now(); if (!this.msgs.ok(l.id, now)) return; let m: any; try { m = JSON.parse(d); } catch { return; } const i = this.info(); if (!i) return;
     const ms = this.members(), num = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : 0;
     if (m.t === 'hello') { const me: Member = { id: l.id, n: text(m.n, 20) || 'صديق', l: num(m.l, 99) }, k = ms.findIndex(q => q.id === l.id), f = typeof m.f === 'string' && /^[0-9a-f]{12}$/.test(m.f) ? m.f : ''; if (f && k >= 0 && ms[k].f === f) me.f = f; else { this.drop(l.id); if (f) w.send('{"t":"give"}'); } if (k < 0) { if (i.lock || ms.length >= 30) return w.close(4003, 'locked'); ms.push(me); } else ms[k] = me; this.set('m', ms); if (!i.owner) { i.owner = l.id; this.set('info', i); }
-      l.in = true; l.ears = m.ears === true; l.share = !!m.share; l.u = until(m.u); if (!l.share) delete l.p; w.serializeAttachment(l); w.send(JSON.stringify({ t: 'g', name: i.name, kind: i.kind, exp: i.exp, owner: i.owner, lock: !!i.lock, you: l.id, m: ms.map(q => this.view(q)) })); return this.all({ t: 'm', m: this.view(me) }, w); }
+      l.in = true; l.ears = m.call === true; l.share = !!m.share; l.u = until(m.u); if (!l.share) delete l.p; w.serializeAttachment(l); w.send(JSON.stringify({ t: 'g', name: i.name, kind: i.kind, exp: i.exp, owner: i.owner, lock: !!i.lock, you: l.id, m: ms.map(q => this.view(q)) })); for (const c of this.calls()) if (this.inside(c.c).length && (c.to === 'all' || c.to === l.id || c.from === l.id)) w.send(JSON.stringify(this.about(c))); return this.all({ t: 'm', m: this.view(me) }, w); }
     const me = ms.find(q => q.id === l.id); if (!me) return;
     if (m.t === 'pos') { if (!l.share || l.u && l.u <= now || ![m.x, m.y].every(Number.isFinite) || Math.abs(m.x) > 180 || Math.abs(m.y) > 90) return; l.p = [+m.x.toFixed(5), +m.y.toFixed(5), Math.round(m.h) || 0, Math.max(0, Math.min(260, Math.round(m.v) || 0)), now]; w.serializeAttachment(l); return this.all({ t: 'p', id: l.id, p: l.p }, w); }
     if (m.t === 'pic') { if (typeof m.d !== 'string' || m.d.length > 28_000 || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(m.d)) return; me.f = (await sha(m.d)).slice(0, 12); this.set('pic/' + l.id, m.d); const now2 = this.members(), at = now2.findIndex(q => q.id === l.id); if (at < 0) return this.drop(l.id); now2[at].f = me.f; this.set('m', now2); return this.all({ t: 'm', m: this.view(me) }); }
     if (m.t === 'want' && typeof m.id === 'string') { const q = ms.find(q => q.id === m.id), pic = q?.f && this.get<string>('pic/' + q.id); if (pic) w.send(JSON.stringify({ t: 'pic', f: q!.f, d: pic })); return; }
     if (m.t === 'share') { l.share = !!m.on; l.u = until(m.u); if (!l.share) delete l.p; w.serializeAttachment(l); return this.all({ t: 'm', m: this.view(me) }); }
     if (m.t === 'ears') { l.ears = !!m.on; w.serializeAttachment(l); return this.all({ t: 'm', m: this.view(me) }); }
-    if (m.t === 'talk') {
-      const f = this.floor, held = f && now - f.last < 3000 && now - f.from < 33_000; if (!m.on) { if (f?.w === w) this.hush(); return; }
-      if (held && f.w !== w) return w.send(JSON.stringify({ t: 'busy', id: f.id })); this.floor = { id: l.id, w, from: now, last: now }; return this.all({ t: 'talk', id: l.id, on: true });
+    if (m.t === 'call' && (m.to === 'all' || ms.some(q => q.id === m.to)) && m.to !== l.id) {
+      const no = (why: string) => w.send(JSON.stringify({ t: 'over', c: '', why })); if (l.c || !this.rings.ok(l.id, now)) return no('wait');
+      for (const c of this.calls()) if (!this.inside(c.c).length || now - (c.live || c.at) > 3600_000) this.over(c, 'end'); // left behind
+      const open = this.calls(), all = open.find(c => c.to === 'all'); if (m.to === 'all' && all) return this.enter(w, l, all); if (open.length >= 6) return no('wait');
+      const can = this.links().filter(q => q[1].in && q[1].ears && q[1].id !== l.id && (m.to === 'all' || q[1].id === m.to)); if (!can.length) return no('away'); if (m.to !== 'all' && can.some(q => q[1].c)) return no('busy');
+      const c: Call = { c: rnd(6), from: l.id, to: m.to, at: now, live: 0 }; this.set('calls', [...open, c]); return this.enter(w, l, c);
     }
+    if ((m.t === 'join' || m.t === 'bye') && typeof m.c === 'string') { const c = this.calls().find(q => q.c === m.c); if (!c || c.to !== 'all' && l.id !== c.from && l.id !== c.to) return m.t === 'join' ? w.send(JSON.stringify({ t: 'over', c: m.c, why: 'end' })) : undefined; if (m.t === 'bye') return this.bye(w, l, c); if (l.c && l.c !== c.c) { const o = this.calls().find(q => q.c === l.c); if (o) this.bye(w, l, o); } return this.enter(w, l, c); }
     if (m.t === 'lock' && i.owner === l.id) { i.lock = !!m.on; this.set('info', i); return this.all({ t: 'lock', on: i.lock }); }
     if (m.t === 'leave') return this.remove(l.id, i);
     if (m.t === 'kick' && i.owner === l.id && typeof m.id === 'string' && m.id !== l.id) { this.set('out', [...(this.get<string[]>('out') ?? []), m.id].slice(-100)); i.lock = true; this.set('info', i); this.all({ t: 'lock', on: true }); return this.remove(m.id, i); } // the code alone must not bring them back
   }
-  /** a fifth of a second of sound: on to everyone who listens, from the one who has the floor, for half a minute at most */
+  /** a tenth of a second of sound, on to the others in the same call and to nobody else. The fourth byte says whose it is */
   private voice(w: WebSocket, d: ArrayBuffer) {
-    const f = this.floor, now = Date.now(); if (!f || f.w !== w || d.byteLength < 8 || d.byteLength > 2100 || !this.pieces.ok(f.id, now)) return; if (now - f.from > 31_000) return this.hush(); f.last = now;
-    for (const [q, l] of this.links()) if (q !== w && l?.in && l.ears) try { q.send(d); } catch { /* closing */ }
+    const l = w.deserializeAttachment() as Link; if (!l.c || d.byteLength < 8 || d.byteLength > 1100 || !this.pieces.ok(l.id, Date.now())) return; new Uint8Array(d)[3] = l.s ?? 0;
+    for (const [q, o] of this.links()) if (q !== w && o.c === l.c) try { q.send(d); } catch { /* closing */ }
   }
-  private hush() { const f = this.floor; this.floor = null; if (f) this.all({ t: 'talk', id: f.id, on: false }); }
   private drop(id: string) { this.ctx.storage.sql.exec('DELETE FROM k WHERE k = ?', 'pic/' + id); }
-  private remove(id: string, i: Info) { if (this.floor?.id === id) this.hush(); this.drop(id); const ms = this.members().filter(q => q.id !== id); this.set('m', ms); this.all({ t: 'l', id }); for (const [w, l] of this.links()) if (l.id === id) try { w.close(4001, 'removed'); } catch { /* closed */ } if (i.owner === id && ms.length) { i.owner = ms[0].id; this.set('info', i); this.all({ t: 'o', owner: i.owner }); } if (!ms.length) void this.end(); }
+  private remove(id: string, i: Info) { for (const [w, l] of this.links()) if (l.id === id && l.c) { const c = this.calls().find(q => q.c === l.c); if (c) this.bye(w, l, c); } this.drop(id); const ms = this.members().filter(q => q.id !== id); this.set('m', ms); this.all({ t: 'l', id }); for (const [w, l] of this.links()) if (l.id === id) try { w.close(4001, 'removed'); } catch { /* closed */ } if (i.owner === id && ms.length) { i.owner = ms[0].id; this.set('info', i); this.all({ t: 'o', owner: i.owner }); } if (!ms.length) void this.end(); }
   private async end() { this.all({ t: 'end' }); for (const w of this.ctx.getWebSockets()) try { w.close(4000, 'end'); } catch { /* closed */ } await this.ctx.storage.deleteAlarm(); this.ctx.storage.sql.exec('DELETE FROM k'); }
   async alarm() { const i = this.get<Info>('info'); if (!i) return; if (i.exp && i.exp <= Date.now() || !this.members().length) return this.end(); if (i.exp) await this.ctx.storage.setAlarm(i.exp); }
-  async webSocketClose(w: WebSocket) { if (this.floor?.w === w) this.hush(); const l = w.deserializeAttachment() as Link; try { w.close(); } catch { /* closed */ } const me = this.members().find(q => q.id === l.id); if (me) { const v = this.view(me), others = this.links().some(q => q[0] !== w && q[1].id === l.id); this.all({ t: 'm', m: others ? v : { ...v, on: false, ears: false, share: false, p: undefined } }, w); } }
+  async webSocketClose(w: WebSocket) { const l = w.deserializeAttachment() as Link; try { w.close(); } catch { /* closed */ }
+    // a lost line: the other side waits a little for it to come back, and hangs up by itself
+    if (l.c) { const c = this.calls().find(q => q.c === l.c); delete l.c; w.serializeAttachment(l); if (c) { if (this.inside(c.c).length) this.news(c); else this.over(c, c.live ? 'end' : 'missed'); } } const me = this.members().find(q => q.id === l.id); if (me) { const v = this.view(me), others = this.links().some(q => q[0] !== w && q[1].id === l.id); this.all({ t: 'm', m: others ? v : { ...v, on: false, ears: false, share: false, p: undefined } }, w); } }
 }
 /** Places people suggest. Nothing here is shown to anyone until a reviewer publishes it. */
 interface Sug { id: string; kind: 'add' | 'fix' | 'gone'; n: string; c: string; x: number; y: number; ph: string; note: string; ar: string; was: string; wx: number; wy: number; at: number; v: number }

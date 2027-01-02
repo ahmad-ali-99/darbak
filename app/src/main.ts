@@ -192,7 +192,7 @@ async function pick(s: Spot, from?: () => void) {
 }
 /** a place handed over by another app */
 async function arrived(text: string) {
-  const own = /^darbak:(home|work|car|search|report)$/.exec(text); if (own) { await loading; const a = own[1], s = a === 'home' ? S.home : a === 'work' ? S.work : a === 'car' ? S.parked : undefined; if (a === 'search') return find(''); if (a === 'report') return reportSheet(); return s ? pick(s) : toast(a === 'car' ? 'لا يوجد مكان محفوظ لسيارتك' : `لم تحدد مكان ${a === 'home' ? 'المنزل' : 'العمل'} بعد. ابحث عنه ثم اضغط «المزيد»`); }
+  const own = /^darbak:(home|work|car|search|report|answer)$/.exec(text); if (own?.[1] === 'answer') return answer(); if (own) { await loading; const a = own[1], s = a === 'home' ? S.home : a === 'work' ? S.work : a === 'car' ? S.parked : undefined; if (a === 'search') return find(''); if (a === 'report') return reportSheet(); return s ? pick(s) : toast(a === 'car' ? 'لا يوجد مكان محفوظ لسيارتك' : `لم تحدد مكان ${a === 'home' ? 'المنزل' : 'العمل'} بعد. ابحث عنه ثم اضغط «المزيد»`); }
   let c: { x: number; y: number } = me ?? { x: map.getCenter().lng, y: map.getCenter().lat }, f = readLink(text, c);
   if (f && 'short' in f) { toast('جارٍ فتح الموقع'); try { const { url } = await acc.post('unshort', { url: f.short }); f = readLink(url, c); } catch (e: any) { return toast(e.message); } $('.toast')?.remove(); }
   if (!f || 'short' in f) return toast('لم نجد موقعًا في هذا الرابط'); if ('group' in f) return ask2(f.group);
@@ -351,8 +351,8 @@ function navUI(open: unknown = false) {
   const T = (a: string, i: string, n: string, c = '') => `<button class="tool ${c}" data-a="${a}">${icon(i)}${n}</button>`, flip = tools ? 'less' : 'more';
   panel(`<div class="turn" aria-live="off"></div><div class="ahead" aria-label="أمامك على الطريق" ${tools ? 'hidden' : ''}></div><div class="dock"><div class="hz" hidden></div><div class="sheet home nv" data-v="${tools}${follow}">${follow ? '' : `<button class="btn go bk" data-a="re">${icon('locate')}العودة إلى موقعي</button>`}
   <div class="eta"><div class="sp">${DIAL}</div><button class="m" data-a="${flip}" aria-expanded="${tools}"><b></b><p></p></button>${onFoot ? '' : `<button class="al" data-a="rep" aria-label="إبلاغ">${icon('report')}<span>إبلاغ</span></button>`}<button class="up" data-a="${flip}" aria-label="${tools ? 'إخفاء الأدوات' : 'أدوات الرحلة'}">${icon(tools ? 'open' : 'less')}</button></div>
-  ${tools ? `<div class="ntools">${T('voice', S.voice ? 'voice' : 'mute', S.voice ? 'الصوت' : 'صامت', S.voice ? '' : 'off')}${onFoot ? '' : T('way', 'fuel', 'بالطريق')}${T('plan', 'edit', 'الوجهة')}${fr.circles.size ? T('talk', 'mic', 'تحدّث') : T('steps', 'layers', 'الخطوات')}</div><button class="btn warn" data-a="end">إنهاء الملاحة</button>` : ''}</div></div>`,
-    { end: () => stopNav(), more: () => navUI(true), less: () => navUI(), plan: tripPlan, way: () => onWay(), rep: reportSheet, steps: () => steps(track!.r), talk: () => talkSheet(), re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice) { phone?.hush().catch(() => {}); if ('speechSynthesis' in window) speechSynthesis.cancel(); } navUI(true); } }, 'nav'); tick();
+  ${tools ? `<div class="ntools">${T('voice', S.voice ? 'voice' : 'mute', S.voice ? 'الصوت' : 'صامت', S.voice ? '' : 'off')}${onFoot ? '' : T('way', 'fuel', 'بالطريق')}${T('plan', 'edit', 'الوجهة')}${fr.circles.size ? T('dial', 'phone', 'اتصال') : T('steps', 'layers', 'الخطوات')}</div><button class="btn warn" data-a="end">إنهاء الملاحة</button>` : ''}</div></div>`,
+    { end: () => stopNav(), more: () => navUI(true), less: () => navUI(), plan: tripPlan, way: () => onWay(), rep: reportSheet, steps: () => steps(track!.r), dial: callSheet, re: () => { follow = true; navUI(); }, voice: () => { S.voice = !S.voice; save(); if (!S.voice) { phone?.hush().catch(() => {}); if ('speechSynthesis' in window) speechSynthesis.cancel(); } navUI(true); } }, 'nav'); tick();
 }
 /** only the kilometre under the wheels is redrawn as we move; the rest of the route stays still.
  *  The road already driven (the real one, wrong turns included) stays behind us in a quieter colour. */
@@ -639,45 +639,73 @@ function make() { const t = (k: 'family' | 'trip') => () => { const a = val('#gt
 function enter() { page('لديّ رمز', `<label class="lb" for="gc">رمز الدعوة</label><input id="gc" class="in cd" dir="ltr" maxlength="8" autocomplete="off" autocapitalize="characters"><div class="acts"><button class="btn go" data-a="join">متابعة</button></div>`, { join: () => ask2(val('#gc')) }, () => crew()); }
 function group(g: fr.Saved) { crewAt = g.code; const c = fr.circles.get(g.code), me0 = c?.you, boss = !!c?.open && c.owner === me0, ppl = [...c?.people.values() ?? []].sort((a, b) => +(b.id === me0) - +(a.id === me0) || +b.on - +a.on), again = () => crew(g.code);
   page(h(named0(g)), `<div class="crew"></div><div class="box"><div class="set"><div class="m">مشاركة موقعي<small>${!g.share ? 'لا يرون مكانك الآن' : g.until ? `تتوقف وحدها بعد ${mins((g.until - Date.now()) / 1000, true)}` : 'حتى توقفها أنت'}</small></div><button class="sw" role="switch" aria-checked="${g.share}" aria-label="مشاركة موقعي" data-a="shr"></button></div>${g.share ? spans(g) : ''}</div>
-  <div class="box">${ppl.map(q => `<div class="pr"><button class="in2" data-a="see" data-i="${q.id}">${avatar(q.n, q.id === me0 ? S.prof.pic : fr.pics.get(q.f ?? ''), 42)}<span class="m"><b>${h(q.n)}${q.id === me0 ? ' (أنت)' : ''}</b><small>${q.id === me0 ? (g.share ? 'تشارك موقعك' : 'لا تشارك موقعك') : !q.on ? 'غير متصل' : !q.share ? 'لا يشارك موقعه' : q.p ? [me ? `${kmt(apart(me, { x: q.p[0], y: q.p[1] }))} منك` : '', q.p[3] > 4 ? `${q.p[3]} كم/س` : ''].filter(Boolean).join(' · ') : 'بانتظار الموقع'}</small></span></button>${gMore && boss && q.id !== me0 ? `<button class="tool" data-a="kick" data-i="${q.id}" aria-label="إزالة ${h(q.n)}">${icon('x')}إزالة</button>` : ''}</div>`).join('') || `<p>${c?.open ? '' : 'جارٍ الاتصال'}</p>`}</div>
-  <div class="acts"><button class="btn go" data-a="talk">${icon('mic')}تحدّث معهم</button></div><div class="acts"><button class="btn" data-a="map">${icon('tmap')}على الخريطة</button><button class="btn" data-a="inv">${icon('share')}دعوة</button></div>
-  ${gMore ? `<h3>خيارات المجموعة</h3><div class="box"><div class="set"><div class="m">رمز الدعوة<small>${c?.exp ? `تنتهي المجموعة بعد ${mins((c.exp - Date.now()) / 1000, true)}` : 'أعطه لمن تثق به فقط'}</small></div><bdi class="cd">${g.code}</bdi></div>${boss ? sw('door', 'السماح بأعضاء جدد', c!.lock ? 'مقفلة: الرمز وحده لا يكفي' : 'كل من لديه الرمز يستطيع الدخول', !c!.lock) : ''}</div><div class="acts"><button class="btn warn" data-a="quit">مغادرة المجموعة</button></div>` : '<button class="txt" data-a="gm">خيارات المجموعة</button>'}`,
-  { talk: () => talkSheet(g.code), gm: () => { gMore = true; again(); }, inv: () => give('دربك', `انضم إلى مجموعتي في دربك. الرمز: ${g.code}`, link(g.code)), quit: () => toast('مغادرة المجموعة؟', ['مغادرة', () => { fr.leave(g.code); crew(); }], 7000), span: b => { c?.share(true, +b.dataset.m!); ping(); again(); }, shr: () => { if (c) { c.share(!c.g.share); if (c.g.share) ping(); again(); } },
+  <div class="box">${ppl.map(q => `<div class="pr"><button class="in2" data-a="see" data-i="${q.id}">${avatar(q.n, q.id === me0 ? S.prof.pic : fr.pics.get(q.f ?? ''), 42)}<span class="m"><b>${h(q.n)}${q.id === me0 ? ' (أنت)' : ''}</b><small>${q.id === me0 ? (g.share ? 'تشارك موقعك' : 'لا تشارك موقعك') : !q.on ? 'غير متصل' : !q.share ? 'لا يشارك موقعه' : q.p ? [me ? `${kmt(apart(me, { x: q.p[0], y: q.p[1] }))} منك` : '', q.p[3] > 4 ? `${q.p[3]} كم/س` : ''].filter(Boolean).join(' · ') : 'بانتظار الموقع'}</small></span></button>${!gMore && q.on && q.ears && q.id !== me0 ? `<button class="ring1" data-a="ring" data-i="${q.id}" aria-label="اتصال بـ ${h(q.n)}">${icon('phone')}</button>` : ''}${gMore && boss && q.id !== me0 ? `<button class="tool" data-a="kick" data-i="${q.id}" aria-label="إزالة ${h(q.n)}">${icon('x')}إزالة</button>` : ''}</div>`).join('') || `<p>${c?.open ? '' : 'جارٍ الاتصال'}</p>`}</div>
+  <div class="acts"><button class="btn go" data-a="callall">${icon('phone')}${[...c?.calls.values() ?? []].some(k => k.to === 'all') ? 'انضمام إلى المكالمة' : 'اتصال بالجميع'}</button></div><div class="acts"><button class="btn" data-a="map">${icon('tmap')}على الخريطة</button><button class="btn" data-a="inv">${icon('share')}دعوة</button></div>
+  ${gMore ? `<h3>خيارات المجموعة</h3><div class="box"><div class="set"><div class="m">رمز الدعوة<small>${c?.exp ? `تنتهي المجموعة بعد ${mins((c.exp - Date.now()) / 1000, true)}` : 'أعطه لمن تثق به فقط'}</small></div><bdi class="cd">${g.code}</bdi></div>${sw('ears', 'استقبال المكالمات', 'من هذه المجموعة على هذا الهاتف', !g.mute)}${boss ? sw('door', 'السماح بأعضاء جدد', c!.lock ? 'مقفلة: الرمز وحده لا يكفي' : 'كل من لديه الرمز يستطيع الدخول', !c!.lock) : ''}</div><div class="acts"><button class="btn warn" data-a="quit">مغادرة المجموعة</button></div>` : '<button class="txt" data-a="gm">خيارات المجموعة</button>'}`,
+  { callall: () => { if (c) ringUp(c, 'all'); }, ring: b => { if (c) ringUp(c, b.dataset.i!); }, ears: () => { c?.ears(!!g.mute); again(); }, gm: () => { gMore = true; again(); }, inv: () => give('دربك', `انضم إلى مجموعتي في دربك. الرمز: ${g.code}`, link(g.code)), quit: () => toast('مغادرة المجموعة؟', ['مغادرة', () => { fr.leave(g.code); crew(); }], 7000), span: b => { c?.share(true, +b.dataset.m!); ping(); again(); }, shr: () => { if (c) { c.share(!c.g.share); if (c.g.share) ping(); again(); } },
     door: () => c?.setLock(!c.lock), kick: b => { const q = c?.people.get(b.dataset.i!); if (q) toast(`إزالة ${q.n} من المجموعة؟`, ['إزالة', () => c!.kick(q.id)], 7000); }, see: b => { const q = c?.people.get(b.dataset.i!); if (q?.p && q.share) { home(); follow = false; fly({ center: [q.p[0], q.p[1]], zoom: 15.5 }); } }, map: () => showAll(g.code) }, () => crew());
 }
-// ---------- talking ----------
-/** one big button. Hold it and speak, or tap it once and tap again when done: a driver need not hold anything */
-let mine0: { c: fr.Circle; close?: () => void; early: ArrayBuffer[]; ok: boolean; over: boolean } | null = null, talkAt = '', talkT = 0, replay = 0, micOk = !native;
-const word = (t: string, c = '') => { const e = $('.ptt', ui); if (e) { e.className = `ptt ${c}`; $('p', e).textContent = t; } };
-const whoIs = (c: fr.Circle, id: string) => c.people.get(id)?.n ?? 'صديق', idle = (c: fr.Circle) => c.speaker && c.speaker !== c.you ? `${whoIs(c, c.speaker)} يتحدث` : !c.open ? 'جارٍ الاتصال' : c.listeners() ? `يسمعك الآن ${people(c.listeners())}` : 'لا أحد متصل الآن ليسمعك';
-function talkSheet(code = talkAt) {
-  const c = fr.circles.get(code) ?? [...fr.circles.values()][0]; if (!c) return crew(); talkAt = c.g.code; snd.ready(); $('.toast')?.remove(); const more = [...fr.circles.values()], back = () => { endTalk(); track ? navUI() : screen === 'over' && crewAt === c.g.code ? crew(crewAt) : home(); };
-  panel(`<div class="dock"><div class="sheet talk">${more.length > 1 ? `<div class="chips">${more.map(q => `<button class="chip" aria-pressed="${q === c}" data-a="to" data-k="${q.g.code}">${h(named0(q.g))}</button>`).join('')}</div>` : ''}
-  <div class="ptt"><button class="mc" aria-label="اضغط وتحدّث">${icon('mic')}</button><div><h2>${h(named0(c.g))}</h2><p role="status">${h(idle(c))}</p></div>${c.heard?.d.length ? `<button class="tl" data-a="again" aria-label="إعادة آخر رسالة">${icon('play')}</button>` : ''}<button class="tl ${c.g.mute ? 'off' : ''}" data-a="ears" aria-pressed="${!!c.g.mute}" aria-label="${c.g.mute ? 'تشغيل أصواتهم' : 'كتم أصواتهم'}">${icon(c.g.mute ? 'mute' : 'voice')}</button><button class="tl off" data-a="x" aria-label="إغلاق">${icon('x')}</button></div></div></div>`,
-    { x: back, to: b => { endTalk(); talkSheet(b.dataset.k!); }, ears: () => { c.ears(!!c.g.mute); if (c.g.mute) snd.silence(); talkSheet(); }, again: () => { if (!c.speaker && c.heard) { snd.silence(); c.heard.d.forEach(snd.play); const ms = c.heard.d.length * 200 + 500; replay = Date.now() + ms; setTimeout(() => fr.on.change(), ms + 50); word(`رسالة ${whoIs(c, c.heard.id)} قبل ${mins((Date.now() - c.heard.at) / 1000, true)}`, 'hears'); } } }, 'over');
-  const b = $('.ptt .mc', ui); let down = 0;
-  b.onpointerdown = e => { e.preventDefault(); if (mine0) { down = 0; return endTalk(); } b.setPointerCapture(e.pointerId); down = performance.now(); beginTalk(c); }; b.onpointerup = () => { if (down && performance.now() - down > 450) endTalk(); down = 0; }; b.onpointercancel = () => { down = 0; endTalk(); }; b.oncontextmenu = e => e.preventDefault();
-  b.onclick = e => { if (e.detail === 0) mine0 ? endTalk() : beginTalk(c); }; // a keyboard or a screen reader
+// ---------- calls ----------
+/** one slim bar above the map for everything about a call: it rings, it is answered, it runs, it ends */
+interface Mine { c: fr.Circle; to: string; id: string; live: number; mute: boolean; close?: () => void; gone: boolean; wait: number; alone: number }
+let cur: Mine | null = null, inc: { c: fr.Circle; k: fr.Call; quiet: boolean; t: number } | null = null, micOk = !native; const passed = new Set<string>();
+const whoIs = (c: fr.Circle, id: string) => c.people.get(id)?.n ?? 'صديق', clock = (t: number) => { const s = Math.max(0, Math.floor((Date.now() - t) / 1000)), p = (n: number) => String(n).padStart(2, '0'); return `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
+const faceOf = (c: fr.Circle, id: string) => { const q = c.people.get(id); return avatar(q?.n ?? '؟', fr.pics.get(q?.f ?? ''), 42); };
+function callBar() {
+  const e = $('#call'), on = !!(cur || inc); e.hidden = !on; document.body.classList.toggle('incall', on); if (!on) { html(e, ''); return; }
+  const B = (a: string, i: string, l: string, k = '') => `<button class="${k}" data-a="${a}" aria-label="${l}">${icon(i)}</button>`; let who = '', sub = '', face = '', acts = '';
+  if (cur) { const m = cur, k = m.c.calls.get(m.id), others = [...new Set((k?.in ?? []).map(q => q[0]).filter(q => q !== m.c.you))]; who = m.to === 'all' ? named0(m.c.g) : whoIs(m.c, m.to); face = m.to === 'all' ? `<span class="b">${icon('crew')}</span>` : faceOf(m.c, m.to); sub = !m.close ? 'لحظة' : !m.live ? 'يرن الآن' : !others.length ? 'انقطع الطرف الآخر، ننتظر عودته' : `<bdi class="ck">${clock(m.live)}</bdi>${m.to === 'all' ? ' · ' + h(others.map(q => whoIs(m.c, q)).join('، ')) : ''}`; acts = (m.live ? B('mute', m.mute ? 'micoff' : 'mic', m.mute ? 'تشغيل الميكروفون' : 'كتم الميكروفون', m.mute ? 'on' : '') : '') + B('hang', 'phone', 'إنهاء المكالمة', 'no'); }
+  else { const { c, k, quiet } = inc!; who = k.to === 'all' ? named0(c.g) : whoIs(c, k.from); face = faceOf(c, k.from); sub = k.to === 'all' ? quiet ? `مكالمة جارية · ${people(new Set(k.in.map(q => q[0])).size)}` : `مكالمة جماعية من ${h(whoIs(c, k.from))}` : 'مكالمة واردة'; acts = B('no', 'phone', quiet ? 'إخفاء' : 'رفض', 'no') + B('yes', 'phone', quiet ? 'انضمام' : 'رد', 'yes'); }
+  html(e, `${face}<div><b>${h(who)}</b><small>${sub}</small></div>${acts}`); e.classList.toggle('ringing', !!inc && !inc.quiet && !cur); place();
+  e.onclick = v => { const a = (v.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a; if (a) tap0(); if (a === 'hang') hangUp(); else if (a === 'mute' && cur) { cur.mute = !cur.mute; callBar(); } else if (a === 'yes') answer(); else if (a === 'no') decline(); };
 }
-async function beginTalk(c: fr.Circle) {
-  if (!micOk) return word('يلزم تثبيت النسخة الجديدة من التطبيق لإرسال الصوت'); if (!c.open) return word('لا يوجد اتصال الآن'); if (c.speaker && c.speaker !== c.you) return word(`انتظر، ${whoIs(c, c.speaker)} يتحدث`, 'hears');
-  const m: NonNullable<typeof mine0> = mine0 = { c, early: [], ok: false, over: false }, t0 = performance.now(); snd.silence(); word('لحظة');
-  const may = await navigator.permissions?.query({ name: 'microphone' as any }).then(s => s.state, () => '') ?? '';
-  try {
-    const close = await snd.listen((b, loud) => { if (m.over) return; $('.ptt', ui)?.style.setProperty('--l', String(Math.min(1, loud * 2.2))); if (m.ok) c.sound(b); else m.early.push(b); }); if (m.over) return close(); m.close = close;
-    if (may === 'prompt' && performance.now() - t0 > 900) { endTalk(); return word('أصبح الميكروفون جاهزًا. اضغط وتحدّث'); } c.talk(true); // the question took the time meant for speaking
-  } catch (e: any) { if (mine0 === m) mine0 = null; m.over = true; word(e?.name === 'NotAllowedError' ? 'الميكروفون غير مسموح. فعّله من إعدادات الهاتف' : 'تعذّر تشغيل الميكروفون'); }
+/** under the next turn while driving, at the top otherwise */
+const place = () => { const t = $('.turn', ui), e = $('#call'); e.style.top = t && !WIDE.matches ? t.getBoundingClientRect().bottom + 8 + 'px' : ''; };
+setInterval(() => { if (cur?.live) { const e = $('#call .ck'); if (e) e.textContent = clock(cur.live); } if (cur || inc) place(); }, 1000);
+/** the microphone first: nobody's phone should ring for a call that cannot speak */
+async function openMic(m: Mine): Promise<boolean> {
+  try { const close = await snd.listen(b => { if (m.live && !m.mute && !m.gone) m.c.sound(b); }); if (m.gone) { close(); return false; } m.close = close; return true; }
+  catch (e: any) { if (cur === m) finish(''); toast(e?.name === 'NotAllowedError' ? 'الميكروفون غير مسموح. فعّله من إعدادات الهاتف' : 'تعذّر تشغيل الميكروفون', undefined, 6000); return false; }
 }
-function endTalk() { const m = mine0; if (!m) return; mine0 = null; m.over = true; clearTimeout(talkT); m.close?.(); if (m.ok) { m.c.talk(false); snd.beep(false); } word(idle(m.c)); phone?.duck?.({ on: false }).catch(() => {}); }
-fr.on.talk = (c, id, going) => {
-  const here = !!$('.talk', ui) && talkAt === c.g.code;
-  if (id === c.you) { const m = mine0; if (going && !m) return c.talk(false); /* let go before the line was ours */ if (going && m && m.c === c && !m.ok) { m.ok = true; snd.beep(true); word('تحدّث الآن', 'speaks'); m.early.splice(0).forEach(b => c.sound(b)); talkT = window.setTimeout(endTalk, 30_000); } else if (!going && m?.ok && m.c === c) endTalk(); return; }
-  if (c.g.mute || CAR) return; phone?.duck?.({ on: going }).catch(() => {}); // the music comes back when they finish
-  if (here) { if (going) word(`${whoIs(c, id)} يتحدث`, 'hears'); else talkSheet(); } else if (going) toast(`${whoIs(c, id)} يتحدث${fr.circles.size > 1 ? ` في ${named0(c.g)}` : ''}`, ['الرد', () => talkSheet(c.g.code)], 9000);
+async function ringUp(c: fr.Circle, to: string) {
+  if (cur) return toast('أنت في مكالمة الآن'); if (!micOk) return toast('يلزم تثبيت النسخة الجديدة من التطبيق لإجراء المكالمات', undefined, 7000); if (!c.open) return toast('لا يوجد اتصال بالإنترنت الآن');
+  const k = to === 'all' ? [...c.calls.values()].find(q => q.to === 'all') : undefined; if (k) { stopRing(); inc = { c, k, quiet: true, t: 0 }; return answer(); }
+  if (!c.reachable().some(q => to === 'all' || q.id === to)) return toast(to === 'all' ? 'لا أحد متصل الآن' : `لا يمكن الوصول إلى ${whoIs(c, to)} الآن`);
+  snd.ready(); if (inc) decline(); const m: Mine = cur = { c, to, id: '', live: 0, mute: false, gone: false, wait: 0, alone: 0 }; callBar(); if (!await openMic(m) || cur !== m) return; c.call(to); snd.ring('out'); callBar(); m.wait = window.setTimeout(() => { if (cur === m && !m.live) { hangUp(); toast('لم يرد أحد'); } }, 45_000);
+}
+async function answer() {
+  const i = inc; if (!i) return; if (!micOk) return toast('يلزم تثبيت النسخة الجديدة من التطبيق للرد على المكالمات', undefined, 7000); stopRing(); inc = null; snd.ready(); if (cur) hangUp(); const m: Mine = cur = { c: i.c, to: i.k.to === 'all' ? 'all' : i.k.from, id: i.k.c, live: 0, mute: false, gone: false, wait: 0, alone: 0 }; callBar(); if (!await openMic(m)) { i.c.bye(i.k.c); return; } if (cur === m) i.c.join(i.k.c);
+}
+function decline() { const i = inc; if (!i) return; passed.add(i.k.c); stopRing(); inc = null; if (i.k.to !== 'all') i.c.bye(i.k.c); callBar(); }
+function hangUp() { const m = cur; if (!m) return; if (m.id) m.c.bye(m.id); passed.add(m.id); finish(''); }
+function finish(say: string) { const m = cur; if (!m) return; cur = null; m.gone = true; clearTimeout(m.wait); clearTimeout(m.alone); m.close?.(); snd.ring(''); snd.clear(); shell(''); callBar(); if (say) toast(say); if (crewAt && $('.crew', ui)) crew(crewAt); }
+function stopRing() { if (inc) clearTimeout(inc.t); snd.ring(''); if (!cur) shell(''); }
+const shell = (state: '' | 'ring' | 'live', name = '') => { phone?.call?.({ state, name }).catch(() => {}); };
+/** out of sight, the phone itself rings and shows the answer button; in sight, we do */
+function startRing() { if (!inc || inc.quiet) return; const n = inc.k.to === 'all' ? `مكالمة ${named0(inc.c.g)} من ${whoIs(inc.c, inc.k.from)}` : `مكالمة من ${whoIs(inc.c, inc.k.from)}`; if (document.hidden && native) { snd.ring(''); shell('ring', n); } else { shell(''); snd.ring('in'); } }
+fr.on.call = (c, k) => {
+  const here = k.in.some(q => q[0] === c.you), m = cur;
+  if (m && m.c === c && (m.id === k.c || !m.id && m.close && here)) {
+    if (!here) { if (m.close) c.join(k.c); return; } m.id = k.c; const others = k.in.some(q => q[0] !== c.you); clearTimeout(m.alone);
+    if (k.live && !m.live) { m.live = Date.now(); clearTimeout(m.wait); snd.ring(''); shell('live', m.to === 'all' ? named0(c.g) : whoIs(c, m.to)); } if (m.live && !others) m.alone = window.setTimeout(() => { if (cur === m) { hangUp(); toast('انقطع الاتصال'); } }, 20_000); return callBar();
+  }
+  if (here) { if (inc?.k.c === k.c) { stopRing(); inc = null; callBar(); } return; } // answered on my other phone
+  if (c.g.mute || CAR || passed.has(k.c)) return; if (inc && inc.k.c !== k.c) return;
+  if (inc) { inc.k = k; return callBar(); } if (k.to !== 'all' && (k.live || Date.now() - k.at > 90_000)) return;
+  if (m) { passed.add(k.c); toast(`مكالمة ${k.to === 'all' ? named0(c.g) + ' ' : ''}من ${whoIs(c, k.from)}`, ['رد', () => { const q = c.calls.get(k.c); if (q) { inc = { c, k: q, quiet: false, t: 0 }; answer(); } }], 15_000); return; }
+  const late = k.to === 'all' && Date.now() - k.at > 60_000; inc = { c, k, quiet: late, t: window.setTimeout(() => { if (inc?.k.c !== k.c) return; stopRing(); if (k.to === 'all') inc.quiet = true; else inc = null; callBar(); }, 45_000) }; callBar(); startRing();
 };
-fr.on.busy = (c, id) => { if (mine0?.c === c) { endTalk(); word(`انتظر، ${whoIs(c, id)} يتحدث`, 'hears'); } };
-fr.on.sound = (c, b) => { if (!c.g.mute && !CAR) snd.play(b); };
-addEventListener('pointerdown', () => { if (fr.circles.size && !snd.unlocked()) snd.ready(); }, { passive: true }); document.addEventListener('visibilitychange', () => { if (document.hidden) endTalk(); });
+const WHY: Record<string, string> = { end: 'انتهت المكالمة', no: 'لم تُقبل المكالمة', busy: 'الخط مشغول بمكالمة أخرى', away: 'لا يمكن الوصول الآن', wait: 'تعذّر الاتصال، حاول بعد قليل' };
+fr.on.hung = (c, id, why) => {
+  if (cur && cur.c === c && cur.id === id) finish(WHY[why] ?? ''); if (inc && inc.c === c && inc.k.c === id) { const k = inc.k; stopRing(); inc = null; callBar(); if (why === 'missed') toast(`مكالمة فائتة من ${whoIs(c, k.from)}`, ['اتصال', () => ringUp(c, k.to === 'all' ? 'all' : k.from)], 12_000); }
+};
+fr.on.sound = (c, b) => { if (cur?.live && cur.c === c) snd.play(b); };
+/** whom to call, two touches away while driving */
+function callSheet() {
+  const l = [...fr.circles.values()].flatMap(c => { const r = c.reachable(); return [...(r.length > 1 ? [{ c, to: 'all', n: named0(c.g), f: `<span class="b">${icon('crew')}</span>` }] : []), ...r.map(q => ({ c, to: q.id, n: q.n, f: faceOf(c, q.id) }))]; }), back = () => track ? navUI() : home();
+  panel(`<div class="dock"><div class="sheet"><div class="hd"><div><h2>${l.length ? 'اتصال' : 'لا أحد متصل الآن'}</h2></div><button class="cl" data-a="x" aria-label="إغلاق">${icon('x')}</button></div>${l.length ? `<div class="callees">${l.map((q, i) => `<button data-a="c" data-i="${i}">${q.f}<span>${h(q.n)}</span></button>`).join('')}</div>` : ''}</div></div>`, { x: back, c: b => { const q = l[+b.dataset.i!]; back(); ringUp(q.c, q.to); } }, 'over');
+}
+addEventListener('pointerdown', () => { if (fr.circles.size && !snd.unlocked()) snd.ready(); }, { passive: true }); document.addEventListener('visibilitychange', () => { if (inc) startRing(); });
 /** tell the groups where we are right now, instead of at the next GPS fix */
 const ping = () => { if (me) fr.circles.forEach(c => c.pos(me!.x, me!.y, me!.h, me!.v)); else locate(); };
 function named() { const n = val('#gn') || S.prof.n; if (!n) { toast('اكتب اسمك أولًا'); return false; } S.prof.n = n.slice(0, 20); save(); return true; }
@@ -706,8 +734,9 @@ function drawPeople() {
 live.on.drivers = (room, l) => { for (const [k, v] of drivers) if (v.room === room) drivers.delete(k); for (const d of l) drivers.set(d[0], { room, d }); drawPeople(); };
 /** a page redrawn between finger down and finger up would swallow the press: wait for the finger */
 let finger = false, owed = false; addEventListener('pointerdown', () => { finger = true; }, true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, () => { finger = false; if (owed) setTimeout(() => { if (finger) return; owed = false; fr.on.change(); }, 80); }, true);
-fr.on.change = () => { geo.sharing(fr.sharing().length > 0); drawPeople(); if ($('.talk', ui) && !mine0) { const c = fr.circles.get(talkAt); if (c && !c.speaker && Date.now() > replay) word(idle(c)); } if (screen === 'over' && $('.crew', ui) && !['INPUT'].includes(document.activeElement?.tagName ?? '')) { if (finger) owed = true; else crew(crewAt); } else $('#tabs [data-t=crew]')?.classList.toggle('busy', fr.sharing().length > 0); };
-fr.on.ready = () => { if (me && fr.sharing().length) ping(); else if (fr.sharing().length && !me) geo.start(onFix, () => {}); };
+fr.on.change = () => { geo.sharing(fr.sharing().length > 0); drawPeople(); if (screen === 'over' && $('.crew', ui) && !['INPUT'].includes(document.activeElement?.tagName ?? '')) { if (finger) owed = true; else crew(crewAt); } else $('#tabs [data-t=crew]')?.classList.toggle('busy', fr.sharing().length > 0); };
+fr.on.ready = () => { const m = cur; if (m?.id) setTimeout(() => { if (cur === m && !m.c.calls.has(m.id)) finish(WHY.end); }, 3000); // the line came back, but the call was over
+  if (me && fr.sharing().length) ping(); else if (fr.sharing().length && !me) geo.start(onFix, () => {}); };
 setInterval(() => { if (me && Date.now() - me.at < 120_000) fr.circles.forEach(c => c.pos(me!.x, me!.y, me!.h, me!.v)); }, 30000);
 fr.on.joined = (c, q) => toast(`انضم ${q.n} إلى ${c.g.name || 'المجموعة'}`);
 fr.on.timeup = c => toast(`انتهت مدة مشاركة موقعك مع ${c.g.name || 'المجموعة'}`);
@@ -789,11 +818,11 @@ async function boot() {
   loading = (async () => { const c = map.getCenter(); await allPlaces(c.lng, c.lat); })(); rooms(); ppl.start(showPeople).then(() => { checkMine(); peekQueue(); setInterval(() => { if (!document.hidden) ppl.refresh().then(c => c && showPeople()); }, 1800000); }); loading.then(drawHaz).then(loadNear).then(sweep).catch(() => {});
   if (CAR) return initCar();
   const Q = new URLSearchParams(location.search), sent = [Q.get('text'), Q.get('url')].filter(Boolean).join('\n') || Q.get('title'); if (sent) { history.replaceState(history.state, '', location.pathname); arrived(sent); } handed(arrived);
-  followSite(() => !track && screen === 'home' && !fr.sharing().length, (m, a, f) => toast(m, [a, f], 12000));
+  followSite(() => !track && !cur && !inc && screen === 'home' && !fr.sharing().length, (m, a, f) => toast(m, [a, f], 12000));
   if ((await navigator.permissions?.query({ name: 'geolocation' as any }).catch(() => null))?.state === 'granted' && !m) locate();
-  setInterval(() => { if (!document.hidden) { if (!track) paint(); else if (speedOf.size || typical.size || reports.size) reroute('live'); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', () => { fit(); pad(); }); phone?.addListener('act', o => { if (o.a === 'stop' && track) stopNav(); });
+  setInterval(() => { if (!document.hidden) { if (!track) paint(); else if (speedOf.size || typical.size || reports.size) reroute('live'); drawHaz(); rooms(); } }, 180000); setInterval(liveTag, 10000); addEventListener('offline', liveTag); addEventListener('resize', () => { fit(); pad(); }); phone?.addListener('act', o => { if (o.a === 'hangup') hangUp(); if (o.a === 'decline') decline(); if (o.a === 'stop' && track) stopNav(); });
   // the trip was cut short (the phone closed us, or ran out of memory): offer to go on
   const g = S.going; if (g && Date.now() - g.at < 45 * 60_000) toast(`هل تتابع الرحلة إلى ${g.to.n}؟`, ['متابعة', async () => { sel = g.to; stops = g.stops; stopMarks(); flag(g.to); await plan(g.foot); if (routes.length && screen === 'routes') begin(); }], 15000); else if (g) { delete S.going; save(); }
-  if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; const born = Date.now(); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track && Date.now() - born < 20000 && screen === 'home') return location.reload(); /* just opened: switch to the new version by itself */ if (had && !track) toast('تتوفر نسخة أحدث', ['فتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
+  if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) { const r = await navigator.serviceWorker.register('./sw.js'); let had = !!navigator.serviceWorker.controller; const born = Date.now(); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !track && !cur && !inc && Date.now() - born < 20000 && screen === 'home') return location.reload(); /* just opened: switch to the new version by itself */ if (had && !track) toast('تتوفر نسخة أحدث', ['فتحها', () => location.reload()], 12000); had = true; }); setInterval(() => r.update().catch(() => {}), 1800000); }
 }
 boot();
