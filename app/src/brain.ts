@@ -33,4 +33,4 @@ export async function route(o: number[], d: number[], heading = -1, alts = 2, st
   }
   return [out!];
 }
-export const hazards = (r: Region) => lazy('h' + r.i, async () => call('hazards', r.i, await blob(`hazard/${r.id}.bin`)));
+export const hazards = (r: Region) => lazy('h' + r.i, async () => { await call('hazards', r.i, await blob(`hazard/${r.id}.bin`)); await blob(`hazard/${r.id}-s.bin`).then(b => call('hazards', r.i, b)).catch(() => { /* maps of an earlier build */ }); });

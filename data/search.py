@@ -259,9 +259,11 @@ for ri,rc in enumerate(REGIONS[1:],1):
     z=gzip.compress(out.encode(),9); open(f"{OUT}/search/{rc}.tsv","wb").write(z); tot+=len(z)
 print("search MB",tot/1e6)
 # cameras and speed bumps
-os.makedirs(OUT+"/hazard",exist_ok=True); H=[(0 if t.get("highway")=="speed_camera" else 1,x,y) for x,y,t in loadj("osm_road.json") if t.get("traffic_calming") not in("no","island","choker","chicane","painted_island")]
+os.makedirs(OUT+"/hazard",exist_ok=True); kind=lambda t: 0 if t.get("highway")=="speed_camera" else 2 if t.get("highway") in("traffic_signals","crossing") and "traffic_calming" not in t else 3 if t.get("man_made")=="surveillance" else 1
+H=[(kind(t),x,y) for x,y,t in loadj("osm_road.json") if kind(t)!=1 or "traffic_calming" in t and t["traffic_calming"] not in("no","island","choker","chicane","painted_island")]
 hr=region_of(np.array([h[1] for h in H]),np.array([h[2] for h in H])) if H else np.zeros(0); print("hazards",dict(collections.Counter(HAZARDS[h[0]] for h in H)))
-for ri,rc in enumerate(REGIONS[1:],1): open(f"{OUT}/hazard/{rc}.bin","wb").write(gzip.compress(json.dumps([[H[k][0],round(H[k][1]*1e5),round(H[k][2]*1e5)] for k in np.flatnonzero(hr==ri)],separators=(",",":")).encode(),9))
+for ri,rc in enumerate(REGIONS[1:],1): # signals and street cameras in a file of their own: older apps know only the first two kinds
+    for name,ks in((rc,(0,1)),(rc+"-s",(2,3))): open(f"{OUT}/hazard/{name}.bin","wb").write(gzip.compress(json.dumps([[H[k][0],round(H[k][1]*1e5),round(H[k][2]*1e5)] for k in np.flatnonzero(hr==ri) if H[k][0] in ks],separators=(",",":")).encode(),9))
 json.dump(CATS,open(OUT+"/search/cats.json","w"))
 def feat(x,y,p,mz): return json.dumps({"type":"Feature","tippecanoe":{"minzoom":mz},"properties":p,"geometry":{"type":"Point","coordinates":[round(x,6),round(y,6)]}},ensure_ascii=False)
 with open(OUT+"/gj/poi.json","w") as f:

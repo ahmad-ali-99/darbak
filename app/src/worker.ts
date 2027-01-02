@@ -153,7 +153,7 @@ function onLine<T extends Pt>(line: [number, number][], things: T[], width: numb
   }
   return [...best].map(([t, b]) => ({ ...t, ...b })).sort((a, b) => a.s - b.s);
 }
-const HK = ['camera', 'bump']; const hazard: { k: string; x: number; y: number }[] = [], hz = new Set<number>();
+const HK = ['camera', 'bump', 'signal', 'cctv']; const hazard: { k: string; x: number; y: number }[] = [];
 const api: Record<string, (...a: any[]) => any> = {
   cats: (c: string[]) => { cats = c; areaCat = c.indexOf('area'); streetCat = c.indexOf('street'); gateCat = c.indexOf('gate'); },
   graph: (i: number, b: ArrayBuffer) => { const p = X.alloc(b.byteLength); new Uint8Array(mem.buffer, p, b.byteLength).set(new Uint8Array(b)); if (X.load(i, p, b.byteLength)) throw new Error('graph'); },
@@ -161,9 +161,12 @@ const api: Record<string, (...a: any[]) => any> = {
   /** what is already known right here: helps a reviewer see a double */
   nearby: (x: number, y: number) => rows.filter(r => r.c !== areaCat && r.c !== streetCat && Math.abs(r.y - y) < .001 && dist(x, y, r.x, r.y) < 80).map(r => ({ n: r.n, d: dist(x, y, r.x, r.y) })).sort((a, b) => a.d - b.d).slice(0, 4),
   results, doors: (n: string, at: Pt, x: number, y: number) => withGates([{ c: 0, r: 0, n, en: '', ph: '', g: 0, x, y }], at, true).slice(1), search, around, avoid: (b: number) => X.avoid(b),
-  hazards: (g: number, b: ArrayBuffer) => { if (hz.has(g)) return; hz.add(g); for (const [k, x, y] of JSON.parse(new TextDecoder().decode(b))) hazard.push({ k: HK[k], x: x / 1e5, y: y / 1e5 }); },
+  hazards: (g: number, b: ArrayBuffer) => { for (const [k, x, y] of JSON.parse(new TextDecoder().decode(b))) hazard.push({ k: HK[k], x: x / 1e5, y: y / 1e5 }); },
   hazardsNear: (b: number[]) => hazard.filter(h => h.x > b[0] && h.x < b[2] && h.y > b[1] && h.y < b[3]),
-  hazardsOn: (l: [number, number][]) => onLine(l, hazard, 14),
+  hazardsOn: (l: [number, number][]) => { // one junction has a light on every approach, one post may hold three cameras: say it once
+    const o = [...onLine(l, hazard.filter(h => h.k === 'bump' || h.k === 'signal'), 14), ...onLine(l, hazard.filter(h => h.k === 'camera' || h.k === 'cctv'), 24)].sort((a, b) => a.s - b.s), last: Record<string, number> = {}; return o.filter(h => { const was = last[h.k] ?? -1e9; last[h.k] = h.s; return h.s - was > (h.k === 'bump' ? 15 : 90); }); },
+  /** driving without a route: what lies straight ahead, on or right beside our line */
+  hazardsAhead: (x: number, y: number, b: number, far: number) => { const a = b * Math.PI / 180, c = Math.cos(y * Math.PI / 180); return hazard.flatMap(h => { const dx = (h.x - x) * c * 111195, dy = (h.y - y) * 111195; if (Math.abs(dx) > far || Math.abs(dy) > far) return []; const d = dx * Math.sin(a) + dy * Math.cos(a), off = Math.abs(dx * Math.cos(a) - dy * Math.sin(a)); return d > 8 && d < far && off < 9 + d * .06 ? [{ ...h, d }] : []; }).sort((p, q) => p.d - q.d); },
   along: (l: [number, number][], c: string) => { const i = cats.indexOf(c), seen: Hit[] = []; for (const r of onLine(l, rows.filter(r => r.c === i), 900)) { if (seen.length >= 25) break; if (!seen.some(q => q.n === r.n && Math.abs(q.d! - r.s) < 400)) seen.push({ c: r.c, r: r.r, x: r.x, y: r.y, n: r.n, en: r.en, ph: r.ph, hrs: r.hrs, g: r.g, d: r.s, off: r.off } as Hit); } return seen; },
   route: (o: number[], d: number[], h: number, alts: number, foot = false) => { let r; X.walk(foot ? 1 : 0); try { r = JSON.parse(out(X.route(o[0], o[1], d[0], d[1], h, alts))); } finally { X.walk(0); } if (r.error) throw new Error(r.error); return r.routes; },
   match: (x: number, y: number, h: number) => { const s = out(X.matched(x, y, h)); if (!s) return null; const a = s.split('\t'); return { key: +a[0], dist: +a[1], x: +a[2], y: +a[3], b: +a[4], free: +a[5], limit: +a[6], name: a[7] }; },

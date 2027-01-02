@@ -8,7 +8,7 @@ for r in REGIONS:
     for x in("","-b"):
         if r+x in T: ln(f"{OUT}/tiles/{r}{x}.pmtiles",f"{S}/tiles/{r}{x}.pmtiles")
     ln(f"{OUT}/graph/{r}.bin",f"{S}/graph/{r}.bin")
-    if r!="base": ln(f"{OUT}/search/{r}.tsv",f"{S}/search/{r}.bin"); ln(f"{OUT}/hazard/{r}.bin",f"{S}/hazard/{r}.bin")
+    if r!="base": ln(f"{OUT}/search/{r}.tsv",f"{S}/search/{r}.bin"); ln(f"{OUT}/hazard/{r}.bin",f"{S}/hazard/{r}.bin"); ln(f"{OUT}/hazard/{r}-s.bin",f"{S}/hazard/{r}-s.bin")
 ln(OUT+"/terrain.pmtiles",S+"/terrain.pmtiles"); own=json.load(open(OUT+"/tiles/own.json")); R=[]
 order=["IQ-BG","IQ-BA","IQ-NI","IQ-AR","IQ-NA","IQ-KA","IQ-SU","IQ-KI","IQ-BB","IQ-AN","IQ-SD","IQ-DI","IQ-WA","IQ-DQ","IQ-MA","IQ-QA","IQ-MU","IQ-DA","IQ-HA"]
 for r in order:
