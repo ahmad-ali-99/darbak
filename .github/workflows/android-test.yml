@@ -8,7 +8,7 @@ jobs:
     name: ${{ matrix.v }}
     runs-on: ubuntu-latest
     # the car's window needs a renderer that can really draw the map; the phone's walk is steadier on the plain one
-    strategy: { fail-fast: false, matrix: { part: [phone], gpu: [swiftshader_indirect], v: [old, old2, new, nosense] } }
+    strategy: { fail-fast: false, matrix: { part: [phone], gpu: [swiftshader_indirect], v: [fix, fix2, kill, kill2] } }
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
