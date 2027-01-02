@@ -820,7 +820,7 @@ fr.on.change = () => { geo.sharing(fr.sharing().length > 0); drawPeople(); if (s
 fr.on.ready = () => { const m = cur; if (m?.id) setTimeout(() => { if (cur === m && !m.c.calls.has(m.id)) finish(WHY.end); }, 3000); // the line came back, but the call was over
   if (me && fr.sharing().length) ping(); else if (fr.sharing().length && !me) geo.start(onFix, () => {}); };
 setInterval(() => { if (me && Date.now() - me.at < 120_000) fr.circles.forEach(c => c.pos(me!.x, me!.y, me!.h, me!.v)); }, 30000);
-fr.on.joined = (c, q) => toast(`انضم ${q.n} إلى ${c.g.name || 'المجموعة'}`);
+fr.on.joined = (c, q) => toast(`${q.n} الآن في ${c.g.name || 'المجموعة'}`);
 fr.on.timeup = c => toast(`انتهت مدة مشاركة موقعك مع ${c.g.name || 'المجموعة'}`);
 setInterval(() => { drawPeople(); if (screen === 'over' && $('.crew', ui) && S.groups.some(g => g.until) && document.activeElement?.tagName !== 'INPUT' && !finger) crew(crewAt); }, 30000);
 fr.on.over = (c, why) => toast(why === 'locked' ? `${c.g.name || 'المجموعة'} مقفلة أمام الأعضاء الجدد` : why === 'kicked' ? `تمت إزالتك من ${c.g.name || 'المجموعة'}` : `انتهت ${c.g.name || 'المجموعة'}`);
